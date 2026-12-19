@@ -7,7 +7,7 @@ const SUGGESTED = [
   { id: 'quiet', f: 'faith', name: 'Quiet time', kind: 'check', minutes: 20, desc: 'Devotions / Bible reading' },
   { id: 'prayer', f: 'faith', name: 'Prayer', kind: 'check', minutes: 10 },
   { id: 'moral', f: 'faith', name: 'Moral victory yesterday', kind: 'moral', desc: 'If No, you describe it and it goes to your partners' },
-  { id: 'book', f: 'faith', name: 'Read a book', kind: 'book', minPerPage: 2, desc: 'Finish a book by a date; the app works out pages per day' },
+  { id: 'book', f: 'faith', name: 'Read a book', kind: 'book', minPerPage: 2, desc: 'A book (or one a month) by a date; the app works out pages per day' },
   // Family
   { id: 'family', f: 'family', name: 'Time with family', kind: 'check', minutes: 30 },
   { id: 'phone', f: 'family', name: 'Phone usage', kind: 'number', unit: 'min', cmp: 'le', target: 60, desc: 'Screen time minutes, under a limit' },
@@ -16,8 +16,9 @@ const SUGGESTED = [
   // Fitness
   { id: 'exercise', f: 'fitness', name: 'Daily exercise', kind: 'exercise', days: [1, 2, 3, 4, 5, 6], minutes: 30, desc: 'Specific days or times per week; optional random routine' },
   { id: 'meds', f: 'fitness', name: 'Meds', kind: 'check', desc: 'Took meds today' },
-  { id: 'weight', f: 'fitness', name: 'Weight', kind: 'number', unit: 'lb', cmp: 'le', target: '', desc: 'Goal weight is prefilled for one-tap entry' },
-  { id: 'calories', f: 'fitness', name: 'Calories', kind: 'number', unit: 'cal', cmp: 'le', target: 2200, desc: 'Daily total under a goal' },
+  { id: 'weight', f: 'fitness', name: 'Weight', kind: 'number', unit: 'lb', cmp: 'le', target: '', track: true, prefill: 'last', desc: 'Target weight; daily weight auto-fills from your last weigh-in' },
+  { id: 'calories', f: 'fitness', name: 'Calories', kind: 'number', unit: 'cal', cmp: 'le', target: 2200, goalLabel: 'Daily calorie goal', desc: 'Daily total under your own calorie goal' },
+  { id: 'meals', f: 'fitness', name: 'Meals', kind: 'number', unit: 'meals', cmp: 'le', target: 3, goalLabel: 'Meals per day', desc: 'Number of meals, at or under your goal' },
   { id: 'water', f: 'fitness', name: 'Water', kind: 'number', unit: 'glasses', cmp: 'ge', target: 8 },
   { id: 'sleep', f: 'fitness', name: 'Sleep', kind: 'number', unit: 'hrs', cmp: 'ge', target: 7 },
   // Finance
@@ -61,10 +62,13 @@ const Setup = (() => {
       <button class="btn primary" data-w="${nextAct}">${next}</button></div></div>`;
   }
 
+  let lastView = null;
   function draw() {
-    const v = [stepYou, stepPick, stepDetails, stepExercise, stepPartners][w.step]();
-    $('#app').innerHTML = v;
-    window.scrollTo(0, 0);
+    const key = w.step + '|' + w.routineOn + '|' + w.ownWorkouts + '|' + w.recs.length;
+    const y = window.scrollY;
+    $('#app').innerHTML = [stepYou, stepPick, stepDetails, stepExercise, stepPartners][w.step]();
+    window.scrollTo(0, key === lastView ? y : 0);
+    lastView = key;
   }
 
   function stepYou() {
@@ -103,10 +107,10 @@ const Setup = (() => {
           ? `<input type="text" data-wname="${x.id}" value="${esc(x.name === 'Read a book' ? '' : x.name)}" placeholder="Book title" style="max-width:62%">` : esc(x.name)}
         <label class="switch"><input type="checkbox" data-wshare="${x.id}" ${x.share ? 'checked' : ''}> Share</label></div>`;
       if (x.kind === 'number') {
-        h += `<div class="row"><label class="field grow">${x.id === 'weight' ? 'Goal weight' : 'Goal'}<input type="number" step="any" data-wtarget="${x.id}" value="${esc(x.target)}"></label>
+        h += `<div class="row wrap goals">${x.id === 'weight' ? `<label class="field grow">Current weight<input type="number" step="any" data-wstart="${x.id}" value="${esc(x.startValue ?? '')}"></label>` : ''}<label class="field grow">${x.id === 'weight' ? 'Target weight' : esc((SUGGESTED.find(z => z.id === x.id) || {}).goalLabel || 'Goal')}<input type="number" step="any" data-wtarget="${x.id}" value="${esc(x.target)}"></label>
           <label class="field" style="width:90px">Unit<input type="text" data-wunit="${x.id}" value="${esc(x.unit || '')}"></label>
           <label class="field" style="width:120px">Goal is<select data-wcmp="${x.id}"><option value="le" ${x.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${x.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>`;
-        if (x.id === 'weight') h += `<p class="muted">"Yes, made all goals" fills in this goal weight; change it any day you weigh different.</p>`;
+        if (x.id === 'weight') h += `<p class="muted">Each day your weight auto-fills from your last weigh-in (starting with your current weight); just change it when the scale says different. It counts as done once entered, and shows how far you are from your target.</p>`;
       }
       if (x.kind === 'moral') h += `<p class="muted">If you tap No, a box opens to describe it, and that note is sent to your partners.</p>`;
       h += A.schedHTML(x);
@@ -169,6 +173,7 @@ const Setup = (() => {
     return { id: s.id, name: s.name, kind: s.kind, f: s.f || 'faith', days: s.days || [0, 1, 2, 3, 4, 5, 6], share: true,
       sched: s.sched || 'days', perWeek: s.perWeek || 3, minutes: s.minutes ?? '',
       target: s.target ?? '', unit: s.unit || '', cmp: s.cmp || 'le', dueDay: s.dueDay ?? 6,
+      track: !!s.track, prefill: s.prefill || 'target', startValue: '',
       ...(s.kind === 'book' ? { pages: '', startPage: 0, due: A.addDays(t, 30), minPerPage: s.minPerPage || 2, startDate: t } : {}) };
   }
   function grabInputs() {
@@ -177,6 +182,7 @@ const Setup = (() => {
     document.querySelectorAll('[data-wtarget]').forEach(el => { const h = w.picked[el.dataset.wtarget]; h.target = el.value === '' ? '' : Number(el.value); });
     document.querySelectorAll('[data-wunit]').forEach(el => (w.picked[el.dataset.wunit].unit = el.value.trim()));
     document.querySelectorAll('[data-wcmp]').forEach(el => (w.picked[el.dataset.wcmp].cmp = el.value));
+    document.querySelectorAll('[data-wstart]').forEach(el => (w.picked[el.dataset.wstart].startValue = el.value === '' ? '' : Number(el.value)));
     document.querySelectorAll('[data-wf]').forEach(el => (w.picked[el.dataset.wf].f = el.value));
     document.querySelectorAll('[data-wname]').forEach(el => (w.picked[el.dataset.wname].name = el.value.trim() || 'Read a book'));
     if (w.step === 2) order().forEach(h => A.schedGrab(h, $('#app')));

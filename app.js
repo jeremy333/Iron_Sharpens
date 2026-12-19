@@ -26,9 +26,31 @@ function blank() {
     log: {}, sent: {}, setupDone: false, lastBackup: null };
 }
 function load() {
-  try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { return blank(); }
+  let st; try { st = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { st = blank(); }
+  st.habits.forEach(h => { if (h.id === 'weight' && h.track === undefined) { h.track = true; h.prefill = 'last'; } });
+  return st;
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+
+/* Install as an app (Chrome/Edge offer a prompt once the site qualifies) */
+let installEvt = null;
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (S.setupDone && !view.inSetup) render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Installed'); render(); });
+function doInstall() {
+  if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); return; }
+  view.tab = 'settings'; render();
+  setTimeout(() => document.getElementById('installCard')?.scrollIntoView({ behavior: 'smooth' }), 50);
+}
+function installCard() {
+  if (isInstalled()) return `<div class="card" id="installCard"><h2>App</h2><p class="muted">Running as an installed app.</p></div>`;
+  return `<div class="card" id="installCard"><h2>Install</h2>
+    ${installEvt ? `<button class="btn primary big" data-install="1">Install as a full app</button><p class="muted">Gets its own icon and window, and works offline.</p>` : ''}
+    <h3>Phone</h3><p class="muted">Android (Chrome): menu ⋮ → <b>Install app</b> or <b>Add to Home screen</b>. iPhone (Safari): Share → <b>Add to Home Screen</b>.</p>
+    <h3>Desktop: full app</h3><p class="muted">Chrome or Edge: click the install icon at the right end of the address bar, or menu ⋮ → <b>Cast, save, and share</b> → <b>Install page as app</b>. It opens in its own window like a program.</p>
+    <h3>Desktop: browser link</h3><p class="muted">Bookmark this page (Ctrl+D), or in Chrome use menu ⋮ → <b>Cast, save, and share</b> → <b>Create shortcut</b> and leave "Open as window" unchecked. It opens in a normal browser tab.</p>
+    <p class="muted" style="font-size:12px">Menu names vary a little by browser version.</p></div>`;
+}
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -80,20 +102,63 @@ function planDays(h) {
   for (let i = 0; i < n; i++) out.push(wk[Math.floor(i * L / n + (L / n - 1) / 2)]);
   return [...new Set(out)].sort();
 }
-/* Book goals: pages per reading day = pages left / reading days left before the finish date */
+/* Book goals: pages per reading day = pages left / reading days left before the finish date.
+   One book habit can run book after book (e.g. one a month); finished books move to h.history. */
+const books = h => [...(h.history || []), { title: h.name, pages: h.pages, startPage: h.startPage, due: h.due, start: h.startDate || '0000-01-01', end: null }];
+const bookAt = (h, d) => books(h).find(b => d >= b.start && (!b.end || d <= b.end)) || null;
 function pagesBefore(h, d) {
-  let n = Number(h.startPage) || 0;
-  for (const [day, e] of Object.entries(S.log)) if (day < d && e[h.id]) n += Number(e[h.id].v) || 0;
+  const b = bookAt(h, d); if (!b) return 0;
+  let n = Number(b.startPage) || 0;
+  for (const [day, e] of Object.entries(S.log)) if (day >= b.start && day < d && e[h.id]) n += Number(e[h.id].v) || 0;
   return n;
 }
-const bookDone = (h, d) => !!h.pages && pagesBefore(h, d) >= Number(h.pages);
+const bookDone = (h, d) => { const b = bookAt(h, d); return !!(b && b.pages) && pagesBefore(h, d) >= Number(b.pages); };
 function bookTarget(h, d) {
-  const left = Math.max(0, (Number(h.pages) || 0) - pagesBefore(h, d)), pd = planDays(h);
+  const b = bookAt(h, d); if (!b) return 0;
+  const left = Math.max(0, (Number(b.pages) || 0) - pagesBefore(h, d)), pd = planDays(h);
   let days = 0;
-  for (let x = d; x <= (h.due || d) && days < 400; x = addDays(x, 1)) if (pd.includes(parse(x).getDay())) days++;
+  for (let x = d; x <= (b.due || d) && days < 400; x = addDays(x, 1)) if (pd.includes(parse(x).getDay())) days++;
   return Math.ceil(left / Math.max(1, days));
 }
+function endOfMonth(d) { const x = parse(d); return iso(new Date(x.getFullYear(), x.getMonth() + 1, 0)); }
+function newBookModal(h) {
+  const t = todayISO(), due = parse(t).getDate() > 20 ? endOfMonth(addDays(endOfMonth(t), 1)) : endOfMonth(t);
+  modal(`<h2>Start next book</h2><p class="muted">"${esc(h.name)}" moves to your finished list.</p>
+    <label class="field">Book title<input type="text" id="nbTitle"></label>
+    <div class="row"><label class="field grow">Total pages<input type="number" id="nbPages"></label>
+    <label class="field grow">Finish by<input type="date" id="nbDue" value="${due}"></label></div>
+    <div class="actions"><button class="btn" data-m="x">Cancel</button><button class="btn primary" data-m="ok">Start</button></div>`);
+  $('#modal').onclick = ev => {
+    const b = ev.target.closest('[data-m]'); if (!b) return;
+    if (b.dataset.m === 'ok') {
+      const title = $('#nbTitle').value.trim(), pages = Number($('#nbPages').value), dueV = $('#nbDue').value;
+      if (!title || !pages || !dueV) { toast('Enter title, pages and finish date'); return; }
+      const loggedToday = S.log[t]?.[h.id]?.v;
+      const start = loggedToday ? addDays(t, 1) : t;              // today's pages stay with the old book
+      h.history = h.history || [];
+      h.history.push({ title: h.name, pages: h.pages, startPage: h.startPage, due: h.due, start: h.startDate || '0000-01-01', end: addDays(start, -1) });
+      Object.assign(h, { name: title, pages, startPage: 0, due: dueV, startDate: start });
+      save(); toast('New book started'); render();
+    }
+    closeModal();
+  };
+}
 const tgt = (h, d) => (h.kind === 'book' ? bookTarget(h, d) : h.target);
+/* "Track" numbers (e.g. weight): done when entered; the target is a goal to work toward.
+   Auto-fill uses the last entry (or the starting value) instead of the target. */
+function lastValue(h, d) {
+  const days = Object.keys(S.log).filter(x => x < d && S.log[x][h.id] && S.log[x][h.id].v !== '' && S.log[x][h.id].v != null).sort();
+  return days.length ? Number(S.log[days[days.length - 1]][h.id].v) : (h.startValue !== '' && h.startValue != null ? Number(h.startValue) : null);
+}
+function fillValue(h, d) {
+  if (h.prefill === 'last') { const v = lastValue(h, d); if (v != null) return v; }
+  return hasTgt(h, d) ? Number(tgt(h, d)) : null;
+}
+function toGo(h, v) {
+  if (!hasTgt(h) || v == null || v === '') return '';
+  const diff = Math.round((h.cmp === 'ge' ? h.target - v : v - h.target) * 10) / 10;
+  return diff <= 0 ? 'target reached' : `${diff} ${h.unit || ''} to go`.replace('  ', ' ');
+}
 const hasTgt = (h, d) => { const t = tgt(h, d); return t !== '' && t != null; };
 function minutesFor(h, d) {
   if (h.kind === 'book') return Math.round(bookTarget(h, d) * (Number(h.minPerPage) || 2));
@@ -103,7 +168,7 @@ function minutesFor(h, d) {
 const fmtMin = m => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' m' : ''}` : `${m} m`);
 function scheduled(h, d) {                       // counts toward the day's score
   if (isWeekly(h)) return parse(d).getDay() === (h.dueDay ?? 6) && !doneThisWeek(h, d, true);
-  if (h.kind === 'book' && (bookDone(h, d) || (h.startDate && d < h.startDate))) return false;
+  if (h.kind === 'book' && (!bookAt(h, d) || bookDone(h, d))) return false;
   return planDays(h).includes(parse(d).getDay());
 }
 function doneThisWeek(h, d, excludeDay) {
@@ -119,7 +184,7 @@ function met(h, e, d) {
   if (!e || e.v === undefined || e.v === '' || e.v === null) return null;
   if (isNum(h)) {
     d = d || todayISO();
-    if (!hasTgt(h, d)) return true;
+    if (h.track || !hasTgt(h, d)) return true;
     return h.kind === 'book' || h.cmp === 'ge' ? Number(e.v) >= Number(tgt(h, d)) : Number(e.v) <= Number(tgt(h, d));
   }
   return e.v === true;
@@ -190,7 +255,8 @@ function reportText(d) {
     const mark = m === true ? '✅' : m === false ? '❌' : '⬜';
     const isMiss = m !== true && scheduled(h, d);
     let txt = `${mark} ${h.name}`;
-    if (h.kind === 'book') txt += `: ${x && x.v !== '' ? x.v : 0} pages (goal ${tgt(h, d)}) – ${pagesBefore(h, d) + (Number(x?.v) || 0)}/${h.pages}, finish by ${nice(h.due)}`;
+    if (h.kind === 'book') { const b = bookAt(h, d); txt = `${mark} ${b.title}: ${x && x.v !== '' ? x.v : 0} pages (goal ${tgt(h, d)}) – ${pagesBefore(h, d) + (Number(x?.v) || 0)}/${b.pages}, finish by ${nice(b.due)}`; }
+    else if (isNum(h) && h.track && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''}${hasTgt(h, d) ? ` (target ${h.target}, ${toGo(h, Number(x.v))})` : ''}`;
     else if (isNum(h) && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''}${hasTgt(h, d) ? ` (goal ${h.cmp === 'ge' ? '≥' : '≤'}${h.target})` : ''}`;
     if (h.kind === 'exercise') { const w = workoutFor(d); if (w) txt += ` (${w.name})`; }
     if (m === null && isMiss) txt += ': not done';
@@ -207,7 +273,7 @@ function reportText(d) {
   }).filter(Boolean).join(' · ');
   if (fLine) out.push(fLine);
   if (miss.length) out.push('', `⚠️ MISSED (${miss.length}):`, ...miss);
-  if (done.length) out.push('', '💪 DONE:', ...done);
+  if (done.length) out.push('', `💪 DONE: ${done.length} goal${done.length > 1 ? 's' : ''}`);
   return out.join('\n');
 }
 /* Monthly overview for the Growth Ring facilitator (shared items only; private notes are not included) */
@@ -242,7 +308,12 @@ function monthReport(ym) {
       let extra = '';
       if (h.kind === 'book') {
         const read = days.reduce((n, d) => n + (Number(S.log[d]?.[h.id]?.v) || 0), 0);
-        extra = ` · ${read} pages this month, ${pagesBefore(h, addDays(days[days.length - 1], 1))}/${h.pages} total`;
+        const inMonth = books(h).filter(b => b.start <= days[days.length - 1] && (!b.end || b.end >= days[0]));
+        extra = ` · ${read} pages this month · ` + inMonth.map(b => {
+          const last = b.end && b.end < days[days.length - 1] ? b.end : days[days.length - 1];
+          const done = pagesBefore(h, addDays(last, 1)) >= Number(b.pages);
+          return `${b.title} (${done ? 'finished' : `${pagesBefore(h, addDays(last, 1))}/${b.pages}`})`;
+        }).join(', ');
       } else if (h.id === 'weight' || (isNum(h) && h.unit === 'lb')) {
         const v = days.map(d => S.log[d]?.[h.id]?.v).filter(x => x !== undefined && x !== '');
         if (v.length) extra = ` · ${v[0]} → ${v[v.length - 1]} ${h.unit || ''}`;
@@ -302,6 +373,8 @@ function renderToday() {
   if (incomplete(d)) html += `<div class="banner bad">No record was saved for this day. Marked incomplete.</div>`;
   else if (!ed) html += `<div class="banner">Locked: days older than ${EDIT_DAYS} days can't be changed.</div>`;
   else if (!S.log[d] && d !== t) html += `<div class="banner">Not saved yet. You have until ${nice(addDays(d, EDIT_DAYS))} to save this day.</div>`;
+  if (installEvt && !isInstalled() && !S.hideInstall && d === t) html += `<div class="banner ok row"><span class="grow">Install Iron Sharpens as an app on this device?</span>
+      <button class="btn small primary" data-install="1">Install</button><button class="btn small" data-act="hideinstall">Not now</button></div>`;
   if (S.partners.length && !S.sent[d] && d === t) html += `<div class="banner">Report not sent today.</div>`;
   else if (S.sent[d]) html += `<div class="banner ok">Report sent to partners.</div>`;
 
@@ -330,15 +403,20 @@ function renderToday() {
       sub = dd ? `Done this week (${DAYS[parse(dd).getDay()]})` : `Due ${DAYS[h.dueDay ?? 6]}`;
     }
     if (h.kind === 'book') {
-      const read = pagesBefore(h, d);
-      sub = bookDone(h, d) ? `Finished (${h.pages} pages)` : `${read + (Number(e.v) || 0)}/${h.pages} pages read · <b>${tgt(h, d)} pages</b> today · finish by ${nice(h.due)}${d > h.due ? ' (overdue)' : ''}`;
+      const b = bookAt(h, d), read = pagesBefore(h, d);
+      if (!b) sub = 'No book yet';
+      else if (bookDone(h, d)) sub = `Finished "${esc(b.title)}"` + (d === t && !b.end ? ` <button class="btn small accent" data-newbook="${h.id}">Start next book</button>` : '');
+      else sub = `${read + (Number(e.v) || 0)}/${b.pages} pages read · <b>${tgt(h, d)} pages</b> today · finish by ${nice(b.due)}${d > b.due ? ' (overdue)' : ''}`;
+    } else if (isNum(h) && h.track) {
+      const cur = e.v !== undefined && e.v !== '' ? Number(e.v) : lastValue(h, d);
+      sub = hasTgt(h, d) ? `Target ${esc(h.target)} ${esc(h.unit || '')}${cur != null ? ' · ' + toGo(h, cur) : ''}` : 'Enter today\'s number';
     } else if (isNum(h) && hasTgt(h, d)) sub = `Goal ${h.cmp === 'ge' ? 'at least' : 'at or under'} ${esc(h.target)} ${esc(h.unit || '')}`;
     if (on && h.sched === 'perweek') sub = (sub ? sub + ' · ' : '') + `${h.perWeek}×/week`;
     if (on) { const mm = minutesFor(h, d); if (mm) sub = (sub ? sub + ' · ' : '') + fmtMin(mm); }
     let ctl;
     if (isNum(h)) {
       const m = met(h, e, d);
-      ctl = `<div class="num"><input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(tgt(h, d) ?? '')}">
+      ctl = `<div class="num"><input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
              <span class="met ${m === true ? 'y' : m === false ? 'n' : ''}">${m === true ? '✓' : m === false ? '✗' : ''}</span></div>`;
     } else {
       ctl = `<div class="yn"><button class="y ${e.v === true ? 'on' : ''}" data-yn="${h.id}" data-v="1">Yes</button>
@@ -346,7 +424,7 @@ function renderToday() {
     }
     const miss = missed(h, d, draft) && (met(h, e, d) === false || !view.dirty);
     const note = e.note ? `<div class="note">"${esc(e.note)}" <button class="btn link small" data-note="${h.id}">edit</button></div>` : '';
-    html += `<div class="habit ${on || isWeekly(h) ? '' : 'off'} ${miss ? 'miss' : ''}" style="border-top:0"><div class="grow"><div class="name">${esc(h.name)}${h.share ? '' : ' <span class="tag">private</span>'}</div>
+    html += `<div class="habit ${on || isWeekly(h) ? '' : 'off'} ${miss ? 'miss' : ''}" style="border-top:0"><div class="grow"><div class="name">${esc(h.kind === 'book' ? (bookAt(h, d)?.title || h.name) : h.name)}${h.share ? '' : ' <span class="tag">private</span>'}</div>
              ${sub ? `<div class="sub">${sub}</div>` : ''}${note}</div>${ctl}</div>`;
   }
   const who = S.partners.length ? S.partners.map(p => esc(p.name)).join(', ') : 'partners';
@@ -384,7 +462,8 @@ function allYes() {
     if (!scheduled(h, d)) continue;
     if (isNum(h)) {
       const cur = getDraft()[h.id]?.v;
-      if ((cur === undefined || cur === '') && hasTgt(h, d)) setEntry(h.id, { v: Number(tgt(h, d)) });
+      const fv = fillValue(h, d);
+      if ((cur === undefined || cur === '') && fv != null) setEntry(h.id, { v: fv });
     } else setEntry(h.id, { v: true, note: '' });
   }
   render();
@@ -495,6 +574,7 @@ function renderSettings() {
   S.habits.forEach((h, i) => {
     html += `<div class="list-item"><div class="grow"><b>${esc(h.name)}</b> <span class="tag">${FIVE_F.find(f => f[0] === fOf(h))[1]}</span> <span class="tag">${KIND_LABEL[h.kind]}</span>
       <div class="muted">${schedText(h)}${h.share ? '' : ' · private'}</div></div>
+      ${h.kind === 'book' ? `<button class="btn small" data-newbook="${h.id}">Next book</button>` : ''}
       <button class="btn small" data-up="${i}" ${i ? '' : 'disabled'}>↑</button>
       <button class="btn small" data-edit="${h.id}">Edit</button></div>`;
   });
@@ -526,6 +606,7 @@ function renderSettings() {
     html += `</div>`;
   }
 
+  html += installCard();
   const lb = S.lastBackup ? nice(S.lastBackup) : 'never';
   html += `<div class="card"><h2>Backup</h2><p class="muted">Your data lives only on this phone. Last backup: ${lb}.</p>
     <div class="row wrap"><button class="btn small" data-act="export">Save backup file</button>
@@ -554,7 +635,9 @@ function habitModal(h) {
       ${KINDS.includes(h.kind) ? `<div class="row wrap">${kindBtns}</div>` : `<p class="muted">Type: ${KIND_LABEL[h.kind]}</p>`}
       ${h.kind === 'number' ? `<div class="row"><label class="field grow">Goal<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
         <label class="field" style="width:80px">Unit<input type="text" id="hUnit" value="${esc(h.unit)}"></label>
-        <label class="field" style="width:120px">Goal is<select id="hCmp"><option value="le" ${h.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${h.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>` : ''}
+        <label class="field" style="width:120px">Goal is<select id="hCmp"><option value="le" ${h.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${h.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>
+        <p><label class="switch"><input type="checkbox" id="hTrack" ${h.track ? 'checked' : ''}> Target to work toward (done when entered), like weight</label></p>
+        <p><label class="switch"><input type="checkbox" id="hPrefill" ${h.prefill === 'last' ? 'checked' : ''}> Auto-fill with the last entry</label></p>` : ''}
       <label class="field">Five F's area${fSelect(h, 'id="hF"')}</label>
       ${schedHTML(h)}
       <p><label class="switch"><input type="checkbox" id="hShare" ${h.share ? 'checked' : ''}> Share with partners</label></p>
@@ -563,7 +646,8 @@ function habitModal(h) {
   };
   const grab = () => {
     h.name = $('#hName')?.value.trim() ?? h.name;
-    if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value; }
+    if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
+      h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target'; }
     if ($('#hShare')) h.share = $('#hShare').checked;
     if ($('#hF')) h.f = $('#hF').value;
     schedGrab(h, $('#modal'));
@@ -654,6 +738,8 @@ $('#app').addEventListener('click', e => {
     return render();
   }
   if (ds.note) return askNote(S.habits.find(x => x.id === ds.note));
+  if (ds.newbook) return newBookModal(S.habits.find(x => x.id === ds.newbook));
+  if (ds.install) return doInstall();
   if (ds.day) { view.tab = 'today'; view.date = ds.day; view.draft = null; view.dirty = false; return render(); }
   if (ds.edit) return habitModal(S.habits.find(x => x.id === ds.edit));
   if (ds.up) { const i = +ds.up; [S.habits[i - 1], S.habits[i]] = [S.habits[i], S.habits[i - 1]]; save(); return render(); }
@@ -678,6 +764,7 @@ $('#app').addEventListener('click', e => {
     case 'routine': return runSetup('routine');
     case 'routineoff': S.routine.on = false; save(); return render();
     case 'export': return exportData();
+    case 'hideinstall': S.hideInstall = true; save(); return render();
     case 'monthemail': return emailMonthly(view.month);
     case 'monthpreview': {
       modal(`<h2>${monthName(view.month)}</h2><pre style="white-space:pre-wrap;font:inherit;font-size:14px">${esc(monthReport(view.month))}</pre>
@@ -707,7 +794,10 @@ $('#app').addEventListener('input', e => {
 });
 $('#app').addEventListener('change', e => {
   if (!S.setupDone || view.inSetup) return;
-  if (e.target.dataset.num) render();
+  if (e.target.dataset.num) {                    // light refresh only: a full re-render here would swallow a tap on Save
+    const sc = dayScore(view.date, getDraft()), el = document.querySelector('#app .score');
+    if (el) el.textContent = `${sc.done}/${sc.total} goals`;
+  }
   if (e.target.id === 'importFile' && e.target.files[0]) importData(e.target.files[0]);
   if (e.target.id === 'monthSel') view.month = e.target.value;
 });

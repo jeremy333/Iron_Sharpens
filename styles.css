@@ -119,3 +119,4 @@ label.field > input, label.field > select, label.field > textarea { margin-top: 
 .fgroup { font-family: Nunito, Arial, sans-serif; font-weight: 800; color: var(--head); margin: 14px 0 2px; }
 .foot { text-align: center; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
 .foot sup, sup { font-size: .6em; line-height: 0; }
+.row.goals > label.field { flex: 1 1 40%; width: auto !important; min-width: 120px; }

@@ -2,6 +2,7 @@
   "name": "Iron Sharpens",
   "short_name": "Iron Sharpens",
   "description": "Daily habits with accountability partners.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
