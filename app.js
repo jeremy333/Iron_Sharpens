@@ -640,18 +640,30 @@ function daysPicker(sel, attr) {
   return `<div class="days">${DAYS.map((n, i) => `<button type="button" class="${sel.includes(i) ? 'on' : ''}" data-${attr}="${i}">${n}</button>`).join('')}</div>`;
 }
 
+function weightFields(h) {
+  const cw = h._cw0, pace = glideOn(h) ? `Plan: ${h.startValue} → ${h.target} ${esc(h.unit || 'lb')} by ${nice(h.goalDate)}, about ${perWeek(h)} ${esc(h.unit || 'lb')}/week. Today's target: <b>${glide(h, todayISO())}</b>.` : 'Enter all three to get a daily target that steps toward your goal.';
+  return `<div class="row wrap goals"><label class="field">Current weight<input type="number" step="any" id="hStart" value="${esc(cw)}"></label>
+      <label class="field">Target weight<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
+      <label class="field">Date to reach target<input type="date" id="hGoalDate" value="${esc(h.goalDate || '')}"></label>
+      <label class="field">Unit<input type="text" id="hUnit" value="${esc(h.unit || 'lb')}"></label></div>
+      <input type="hidden" id="hCmp" value="${h.cmp || 'le'}"><input type="checkbox" id="hTrack" hidden ${h.track ? 'checked' : ''}><input type="checkbox" id="hPrefill" hidden checked>
+      <p class="muted">${pace} Changing any of these starts a new plan from today.</p>`;
+}
+
 function habitModal(h) {
   const isNew = !h;
   h = h ? JSON.parse(JSON.stringify(h)) : { id: uid(), name: '', kind: 'check', days: ALL.slice(), sched: 'days', perWeek: 3, minutes: '', share: true, target: '', unit: '', cmp: 'le', dueDay: 6,
     startDate: todayISO(), pages: '', startPage: 0, due: addDays(todayISO(), 30), minPerPage: 2 };
   const KINDS = ['check', 'number', 'weekly', 'book'];
   h._t0 = h.target;
+  h._cw0 = h.id === 'weight' ? (lastValue(h, addDays(todayISO(), 1)) ?? h.startValue ?? '') : '';
   const draw = () => {
     const kindBtns = KINDS.map(k => `<button type="button" class="btn small ${h.kind === k ? 'primary' : ''}" data-kind="${k}">${KIND_LABEL[k]}</button>`).join(' ');
     modal(`<h2>${isNew ? 'Add a habit' : 'Edit habit'}</h2>
       <label class="field">${h.kind === 'book' ? 'Book title' : 'Name'}<input type="text" id="hName" value="${esc(h.name)}" placeholder="${h.kind === 'book' ? 'e.g. Good to Great' : 'e.g. Read Bible'}"></label>
       ${KINDS.includes(h.kind) ? `<div class="row wrap">${kindBtns}</div>` : `<p class="muted">Type: ${KIND_LABEL[h.kind]}</p>`}
-      ${h.kind === 'number' ? `<div class="row"><label class="field grow">Goal<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
+      ${h.kind === 'number' && h.id === 'weight' ? weightFields(h) : ''}
+      ${h.kind === 'number' && h.id !== 'weight' ? `<div class="row"><label class="field grow">Goal<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
         <label class="field" style="width:80px">Unit<input type="text" id="hUnit" value="${esc(h.unit)}"></label>
         <label class="field" style="width:120px">Goal is<select id="hCmp"><option value="le" ${h.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${h.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>
         <div class="row wrap goals"><label class="field">Starting value<input type="number" step="any" id="hStart" value="${esc(h.startValue ?? '')}"></label>
@@ -670,8 +682,10 @@ function habitModal(h) {
     if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
       h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target';
       const sv = $('#hStart').value === '' ? '' : Number($('#hStart').value), gd = $('#hGoalDate').value;
-      if (sv !== h.startValue || gd !== (h.goalDate || '') || h.target !== h._t0) h.glideStart = todayISO();   // new plan starts today
-      h.startValue = sv; h.goalDate = gd;
+      const base = h.id === 'weight' ? h._cw0 : h.startValue;
+      if (sv !== base || gd !== (h.goalDate || '') || h.target !== h._t0) { h.glideStart = todayISO(); h.startValue = sv; h._cw0 = sv; }   // new plan starts today
+      else if (h.id !== 'weight') h.startValue = sv;
+      h.goalDate = gd;
       if (glideOn(h)) h.cmp = Number(h.target) < Number(h.startValue) ? 'le' : 'ge'; }
     if ($('#hShare')) h.share = $('#hShare').checked;
     if ($('#hF')) h.f = $('#hF').value;
@@ -691,7 +705,7 @@ function habitModal(h) {
       grab();
       if (!h.name) { toast('Give it a name'); return; }
       const prob = schedProblem(h); if (prob) { toast(prob); return; }
-      delete h._t0;
+      delete h._t0; delete h._cw0;
       const i = S.habits.findIndex(x => x.id === h.id);
       if (i >= 0) S.habits[i] = h; else S.habits.push(h);
       save(); closeModal(); render(); toast('Saved');
