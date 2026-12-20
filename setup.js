@@ -16,7 +16,7 @@ const SUGGESTED = [
   // Fitness
   { id: 'exercise', f: 'fitness', name: 'Daily exercise', kind: 'exercise', days: [1, 2, 3, 4, 5, 6], minutes: 30, desc: 'Specific days or times per week; optional random routine' },
   { id: 'meds', f: 'fitness', name: 'Meds', kind: 'check', desc: 'Took meds today' },
-  { id: 'weight', f: 'fitness', name: 'Weight', kind: 'number', unit: 'lb', cmp: 'le', target: '', track: true, prefill: 'last', desc: 'Target weight; daily weight auto-fills from your last weigh-in' },
+  { id: 'weight', f: 'fitness', name: 'Weight', kind: 'number', unit: 'lb', cmp: 'le', target: '', track: true, prefill: 'last', desc: 'Target weight and date; the daily target steps down and auto-fills' },
   { id: 'calories', f: 'fitness', name: 'Calories', kind: 'number', unit: 'cal', cmp: 'le', target: 2200, goalLabel: 'Daily calorie goal', desc: 'Daily total under your own calorie goal' },
   { id: 'meals', f: 'fitness', name: 'Meals', kind: 'number', unit: 'meals', cmp: 'le', target: 3, goalLabel: 'Meals per day', desc: 'Number of meals, at or under your goal' },
   { id: 'water', f: 'fitness', name: 'Water', kind: 'number', unit: 'glasses', cmp: 'ge', target: 8 },
@@ -98,6 +98,12 @@ const Setup = (() => {
     return shell(h);
   }
 
+  function paceNote(x) {
+    if (!A.glideOn(x)) return 'Enter your current weight, target weight and a date. The app sets a daily target that steps toward your goal.';
+    const pw = A.perWeek(x);
+    return `That's about <b>${pw} ${esc(x.unit || 'lb')} per week</b>. Each day's target steps from ${esc(x.startValue)} to ${esc(x.target)} and auto-fills; change it when the scale says different.` +
+      (pw > 2 && x.unit === 'lb' ? ' <b style="color:var(--no)">Faster than the 1–2 lb a week usually recommended; consider a later date.</b>' : '');
+  }
   function stepDetails() {
     let h = `<h2>Details</h2><p class="muted">Set when each one happens and how long it takes. Turn off "Share" for anything you want to keep private.</p>`;
     let curF = null;
@@ -110,7 +116,10 @@ const Setup = (() => {
         h += `<div class="row wrap goals">${x.id === 'weight' ? `<label class="field grow">Current weight<input type="number" step="any" data-wstart="${x.id}" value="${esc(x.startValue ?? '')}"></label>` : ''}<label class="field grow">${x.id === 'weight' ? 'Target weight' : esc((SUGGESTED.find(z => z.id === x.id) || {}).goalLabel || 'Goal')}<input type="number" step="any" data-wtarget="${x.id}" value="${esc(x.target)}"></label>
           <label class="field" style="width:90px">Unit<input type="text" data-wunit="${x.id}" value="${esc(x.unit || '')}"></label>
           <label class="field" style="width:120px">Goal is<select data-wcmp="${x.id}"><option value="le" ${x.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${x.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>`;
-        if (x.id === 'weight') h += `<p class="muted">Each day your weight auto-fills from your last weigh-in (starting with your current weight); just change it when the scale says different. It counts as done once entered, and shows how far you are from your target.</p>`;
+        if (x.id === 'weight') {
+          h += `<div class="row wrap goals"><label class="field">Date to reach target<input type="date" data-wgoaldate="${x.id}" value="${esc(x.goalDate || '')}"></label></div>`;
+          h += `<p class="muted" id="wPace">${paceNote(x)}</p>`;
+        }
       }
       if (x.kind === 'moral') h += `<p class="muted">If you tap No, a box opens to describe it, and that note is sent to your partners.</p>`;
       h += A.schedHTML(x);
@@ -173,7 +182,7 @@ const Setup = (() => {
     return { id: s.id, name: s.name, kind: s.kind, f: s.f || 'faith', days: s.days || [0, 1, 2, 3, 4, 5, 6], share: true,
       sched: s.sched || 'days', perWeek: s.perWeek || 3, minutes: s.minutes ?? '',
       target: s.target ?? '', unit: s.unit || '', cmp: s.cmp || 'le', dueDay: s.dueDay ?? 6,
-      track: !!s.track, prefill: s.prefill || 'target', startValue: '',
+      track: !!s.track, prefill: s.prefill || 'target', startValue: '', goalDate: '', glideStart: t,
       ...(s.kind === 'book' ? { pages: '', startPage: 0, due: A.addDays(t, 30), minPerPage: s.minPerPage || 2, startDate: t } : {}) };
   }
   function grabInputs() {
@@ -183,6 +192,10 @@ const Setup = (() => {
     document.querySelectorAll('[data-wunit]').forEach(el => (w.picked[el.dataset.wunit].unit = el.value.trim()));
     document.querySelectorAll('[data-wcmp]').forEach(el => (w.picked[el.dataset.wcmp].cmp = el.value));
     document.querySelectorAll('[data-wstart]').forEach(el => (w.picked[el.dataset.wstart].startValue = el.value === '' ? '' : Number(el.value)));
+    document.querySelectorAll('[data-wgoaldate]').forEach(el => {
+      const h = w.picked[el.dataset.wgoaldate]; h.goalDate = el.value; h.glideStart = A.todayISO();
+      if (A.glideOn(h)) h.cmp = Number(h.target) < Number(h.startValue) ? 'le' : 'ge';
+    });
     document.querySelectorAll('[data-wf]').forEach(el => (w.picked[el.dataset.wf].f = el.value));
     document.querySelectorAll('[data-wname]').forEach(el => (w.picked[el.dataset.wname].name = el.value.trim() || 'Read a book'));
     if (w.step === 2) order().forEach(h => A.schedGrab(h, $('#app')));
@@ -272,6 +285,7 @@ const Setup = (() => {
       return draw();
     }
     if (d.wshare) { w.picked[d.wshare].share = el.checked; return; }
+    if (d.wgoaldate || d.wstart || d.wtarget === 'weight') { grabInputs(); const n = $('#wPace'); if (n) n.innerHTML = paceNote(w.picked.weight); return; }
     if (d.wgoal) { w.goals = el.checked ? [...w.goals, d.wgoal] : w.goals.filter(g => g !== d.wgoal); el.closest('.pick').classList.toggle('on', el.checked); return; }
     if (d.wchoose) { w.chosen = el.checked ? [...w.chosen, d.wchoose] : w.chosen.filter(g => g !== d.wchoose); el.closest('.pick').classList.toggle('on', el.checked); return; }
   }

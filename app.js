@@ -143,7 +143,17 @@ function newBookModal(h) {
     closeModal();
   };
 }
-const tgt = (h, d) => (h.kind === 'book' ? bookTarget(h, d) : h.target);
+/* Glide path (e.g. weight): from the starting value on the start date to the target on the target date,
+   the daily target moves a little each day and is what "Yes, made all goals" fills in. */
+const dayDiff = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+const glideOn = h => !!(h.goalDate && h.startValue !== '' && h.startValue != null && h.target !== '' && h.target != null);
+function glide(h, d) {
+  const st = h.glideStart || h.startDate || todayISO(), total = Math.max(1, dayDiff(st, h.goalDate));
+  const f = Math.min(1, Math.max(0, dayDiff(st, d) / total));
+  return Math.round((Number(h.startValue) + (Number(h.target) - Number(h.startValue)) * f) * 10) / 10;
+}
+function perWeek(h) { return Math.round(Math.abs(Number(h.startValue) - Number(h.target)) / Math.max(1, dayDiff(h.glideStart || todayISO(), h.goalDate)) * 7 * 10) / 10; }
+const tgt = (h, d) => (h.kind === 'book' ? bookTarget(h, d) : glideOn(h) ? glide(h, d) : h.target);
 /* "Track" numbers (e.g. weight): done when entered; the target is a goal to work toward.
    Auto-fill uses the last entry (or the starting value) instead of the target. */
 function lastValue(h, d) {
@@ -151,6 +161,7 @@ function lastValue(h, d) {
   return days.length ? Number(S.log[days[days.length - 1]][h.id].v) : (h.startValue !== '' && h.startValue != null ? Number(h.startValue) : null);
 }
 function fillValue(h, d) {
+  if (glideOn(h)) return glide(h, d);
   if (h.prefill === 'last') { const v = lastValue(h, d); if (v != null) return v; }
   return hasTgt(h, d) ? Number(tgt(h, d)) : null;
 }
@@ -184,7 +195,7 @@ function met(h, e, d) {
   if (!e || e.v === undefined || e.v === '' || e.v === null) return null;
   if (isNum(h)) {
     d = d || todayISO();
-    if (h.track || !hasTgt(h, d)) return true;
+    if ((h.track && !glideOn(h)) || !hasTgt(h, d)) return true;
     return h.kind === 'book' || h.cmp === 'ge' ? Number(e.v) >= Number(tgt(h, d)) : Number(e.v) <= Number(tgt(h, d));
   }
   return e.v === true;
@@ -256,6 +267,7 @@ function reportText(d) {
     const isMiss = m !== true && scheduled(h, d);
     let txt = `${mark} ${h.name}`;
     if (h.kind === 'book') { const b = bookAt(h, d); txt = `${mark} ${b.title}: ${x && x.v !== '' ? x.v : 0} pages (goal ${tgt(h, d)}) – ${pagesBefore(h, d) + (Number(x?.v) || 0)}/${b.pages}, finish by ${nice(b.due)}`; }
+    else if (isNum(h) && glideOn(h) && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''} (today's target ${tgt(h, d)}, goal ${h.target} by ${nice(h.goalDate)})`;
     else if (isNum(h) && h.track && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''}${hasTgt(h, d) ? ` (target ${h.target}, ${toGo(h, Number(x.v))})` : ''}`;
     else if (isNum(h) && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''}${hasTgt(h, d) ? ` (goal ${h.cmp === 'ge' ? '≥' : '≤'}${h.target})` : ''}`;
     if (h.kind === 'exercise') { const w = workoutFor(d); if (w) txt += ` (${w.name})`; }
@@ -407,6 +419,8 @@ function renderToday() {
       if (!b) sub = 'No book yet';
       else if (bookDone(h, d)) sub = `Finished "${esc(b.title)}"` + (d === t && !b.end ? ` <button class="btn small accent" data-newbook="${h.id}">Start next book</button>` : '');
       else sub = `${read + (Number(e.v) || 0)}/${b.pages} pages read · <b>${tgt(h, d)} pages</b> today · finish by ${nice(b.due)}${d > b.due ? ' (overdue)' : ''}`;
+    } else if (isNum(h) && glideOn(h)) {
+      sub = `Today's target <b>${tgt(h, d)} ${esc(h.unit || '')}</b> · goal ${esc(h.target)} by ${nice(h.goalDate)}`;
     } else if (isNum(h) && h.track) {
       const cur = e.v !== undefined && e.v !== '' ? Number(e.v) : lastValue(h, d);
       sub = hasTgt(h, d) ? `Target ${esc(h.target)} ${esc(h.unit || '')}${cur != null ? ' · ' + toGo(h, cur) : ''}` : 'Enter today\'s number';
@@ -560,6 +574,9 @@ function schedGrab(h, root) {
   });
 }
 function schedProblem(h) {
+  if (h.id === 'weight' && (h.startValue === '' || h.startValue == null || h.target === '' || h.target == null || !h.goalDate))
+    return 'Enter your current weight, target weight and the date to reach it';
+  if (h.goalDate && h.goalDate <= todayISO()) return `Pick a future date for ${h.name}`;
   if (h.kind === 'book' && (!h.pages || !h.due)) return `Enter total pages and a finish date for ${h.name}`;
   if (!isWeekly(h) && h.days && !h.days.length) return `Pick at least one day for ${h.name}`;
   return '';
@@ -628,6 +645,7 @@ function habitModal(h) {
   h = h ? JSON.parse(JSON.stringify(h)) : { id: uid(), name: '', kind: 'check', days: ALL.slice(), sched: 'days', perWeek: 3, minutes: '', share: true, target: '', unit: '', cmp: 'le', dueDay: 6,
     startDate: todayISO(), pages: '', startPage: 0, due: addDays(todayISO(), 30), minPerPage: 2 };
   const KINDS = ['check', 'number', 'weekly', 'book'];
+  h._t0 = h.target;
   const draw = () => {
     const kindBtns = KINDS.map(k => `<button type="button" class="btn small ${h.kind === k ? 'primary' : ''}" data-kind="${k}">${KIND_LABEL[k]}</button>`).join(' ');
     modal(`<h2>${isNew ? 'Add a habit' : 'Edit habit'}</h2>
@@ -636,7 +654,10 @@ function habitModal(h) {
       ${h.kind === 'number' ? `<div class="row"><label class="field grow">Goal<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
         <label class="field" style="width:80px">Unit<input type="text" id="hUnit" value="${esc(h.unit)}"></label>
         <label class="field" style="width:120px">Goal is<select id="hCmp"><option value="le" ${h.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${h.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>
-        <p><label class="switch"><input type="checkbox" id="hTrack" ${h.track ? 'checked' : ''}> Target to work toward (done when entered), like weight</label></p>
+        <div class="row wrap goals"><label class="field">Starting value<input type="number" step="any" id="hStart" value="${esc(h.startValue ?? '')}"></label>
+        <label class="field">Reach goal by<input type="date" id="hGoalDate" value="${esc(h.goalDate || '')}"></label></div>
+        <p class="muted">With a starting value and a date, the daily target steps from start to goal and auto-fills each day.</p>
+        <p><label class="switch"><input type="checkbox" id="hTrack" ${h.track ? 'checked' : ''}> No date: target to work toward (done when entered)</label></p>
         <p><label class="switch"><input type="checkbox" id="hPrefill" ${h.prefill === 'last' ? 'checked' : ''}> Auto-fill with the last entry</label></p>` : ''}
       <label class="field">Five F's area${fSelect(h, 'id="hF"')}</label>
       ${schedHTML(h)}
@@ -647,7 +668,11 @@ function habitModal(h) {
   const grab = () => {
     h.name = $('#hName')?.value.trim() ?? h.name;
     if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
-      h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target'; }
+      h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target';
+      const sv = $('#hStart').value === '' ? '' : Number($('#hStart').value), gd = $('#hGoalDate').value;
+      if (sv !== h.startValue || gd !== (h.goalDate || '') || h.target !== h._t0) h.glideStart = todayISO();   // new plan starts today
+      h.startValue = sv; h.goalDate = gd;
+      if (glideOn(h)) h.cmp = Number(h.target) < Number(h.startValue) ? 'le' : 'ge'; }
     if ($('#hShare')) h.share = $('#hShare').checked;
     if ($('#hF')) h.f = $('#hF').value;
     schedGrab(h, $('#modal'));
@@ -666,6 +691,7 @@ function habitModal(h) {
       grab();
       if (!h.name) { toast('Give it a name'); return; }
       const prob = schedProblem(h); if (prob) { toast(prob); return; }
+      delete h._t0;
       const i = S.habits.findIndex(x => x.id === h.id);
       if (i >= 0) S.habits[i] = h; else S.habits.push(h);
       save(); closeModal(); render(); toast('Saved');
@@ -802,7 +828,7 @@ $('#app').addEventListener('change', e => {
   if (e.target.id === 'monthSel') view.month = e.target.value;
 });
 
-window.App = { get S() { return S; }, set S(v) { S = v; }, save, esc, uid, DAYS, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
+window.App = { get S() { return S; }, set S(v) { S = v; }, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 render();
