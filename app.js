@@ -22,7 +22,7 @@ let S = load();
 let view = { tab: 'today', date: todayISO(), draft: null, dirty: false };
 
 function blank() {
-  return { profile: { name: '', age: '' }, habits: [], partners: [], facilitator: { name: '', email: '' }, routine: { on: false, pool: [], weeks: {} },
+  return { profile: { name: '', age: '' }, habits: [], partners: [], facilitator: { name: '', email: '' }, prayers: [], blocks: [], groupBy: 'f', prayerOpen: false, routine: { on: false, pool: [], weeks: {} },
     log: {}, sent: {}, setupDone: false, lastBackup: null };
 }
 function load() {
@@ -176,6 +176,8 @@ function minutesFor(h, d) {
   if (h.kind === 'exercise') { const w = workoutFor(d); if (w && w.min) return w.min; }
   return Number(h.minutes) || 0;
 }
+/* +1 button for counted things (water, meals, ...) */
+const isCounter = h => isNum(h) && h.kind !== 'book' && (h.counter ?? ['water', 'meals'].includes(h.id));
 const fmtMin = m => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' m' : ''}` : `${m} m`);
 function scheduled(h, d) {                       // counts toward the day's score
   if (isWeekly(h)) return parse(d).getDay() === (h.dueDay ?? 6) && !doneThisWeek(h, d, true);
@@ -204,7 +206,7 @@ function missed(h, d, entries) {
   if (!scheduled(h, d)) return false;
   const m = met(h, (entries || S.log[d] || {})[h.id], d);
   if (m === false) return true;
-  return m === null && (!!S.log[d] || !editable(d));
+  return m === null && (d < todayISO() || !!(S.final && S.final[d]));
 }
 function dayTime(d, entries) {
   entries = entries || S.log[d] || {};
@@ -251,6 +253,112 @@ function workoutFor(d) {
   if (!plan) return null;
   const idx = plan[parse(d).getDay()];
   return idx === undefined ? null : S.routine.pool[idx];
+}
+
+/* ---------- time blocks ---------- */
+const blockOf = h => (S.blocks || []).find(b => b.id === h.block) || null;
+const sortedBlocks = () => (S.blocks || []).slice().sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+function fmtTime(t) { if (!t) return ''; const [H, M] = t.split(':').map(Number); return `${(H % 12) || 12}:${String(M).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`; }
+function blockModal(b) {
+  const isNew = !b;
+  b = b ? { ...b } : { id: uid(), name: '', start: '06:00' };
+  const inBlock = new Set(S.habits.filter(h => h.block === b.id).map(h => h.id));
+  modal(`<h2>${isNew ? 'New time block' : 'Edit time block'}</h2>
+    <div class="row"><label class="field grow">Name<input type="text" id="bName" value="${esc(b.name)}" placeholder="e.g. Morning"></label>
+    <label class="field" style="width:130px">Starts<input type="time" id="bStart" value="${esc(b.start)}"></label></div>
+    <p class="muted" style="margin-bottom:2px">Items in this block (they run in this order, using each one's time length):</p>
+    ${byF(S.habits).map(h => `<label class="pick ${inBlock.has(h.id) ? 'on' : ''}"><input type="checkbox" data-bh="${h.id}" ${inBlock.has(h.id) ? 'checked' : ''}>
+      <div><b>${esc(h.name)}</b><div class="desc">${Number(h.minutes) ? fmtMin(Number(h.minutes)) : 'no time set'}${blockOf(h) && h.block !== b.id ? ` · now in ${esc(blockOf(h).name)}` : ''}</div></div></label>`).join('')}
+    <div class="actions">${isNew ? '<button class="btn" data-m="x">Cancel</button>' : '<button class="btn" data-m="del" style="color:var(--no)">Delete</button>'}<button class="btn primary" data-m="ok">Save</button></div>`);
+  $('#modal').onchange = ev => { const c = ev.target.closest('[data-bh]'); if (c) c.closest('.pick').classList.toggle('on', c.checked); };
+  $('#modal').onclick = ev => {
+    const m = ev.target.closest('[data-m]'); if (!m) return;
+    if (m.dataset.m === 'del') { if (!confirm('Delete this block? Its items stay.')) return; S.blocks = S.blocks.filter(x => x.id !== b.id); S.habits.forEach(h => { if (h.block === b.id) delete h.block; }); }
+    if (m.dataset.m === 'ok') {
+      b.name = $('#bName').value.trim(); b.start = $('#bStart').value || '06:00';
+      if (!b.name) { toast('Name the block'); return; }
+      document.querySelectorAll('#modal [data-bh]').forEach(c => { const h = S.habits.find(x => x.id === c.dataset.bh); if (c.checked) h.block = b.id; else if (h.block === b.id) delete h.block; });
+      S.blocks = (S.blocks || []).filter(x => x.id !== b.id).concat(b);
+      if (isNew) S.groupBy = 'block';
+    }
+    if (m.dataset.m !== 'x') { save(); render(); }
+    closeModal();
+  };
+}
+
+/* ---------- prayer list (private: never in reports) ---------- */
+function prayerListHTML() {
+  const list = S.prayers || [], open = list.filter(p => !p.answered), done = list.filter(p => p.answered).slice(-5).reverse();
+  return `<div class="cfg" style="margin:0 0 6px">
+    ${open.map(p => `<div class="list-item"><div class="grow">${esc(p.text)}<div class="muted" style="font-size:12px">since ${nice(p.added)}</div></div>
+      <button class="btn small" data-pans="${p.id}">Answered</button><button class="btn link small" data-pdel="${p.id}">✕</button></div>`).join('') || '<p class="muted">No requests yet.</p>'}
+    <div class="row" style="margin-top:6px"><input type="text" id="prayNew" class="grow" placeholder="Add a request or name"><button class="btn small accent" data-act="prayadd">Add</button></div>
+    ${done.length ? `<p class="muted" style="margin:8px 0 2px">Recently answered</p>` + done.map(p => `<div class="muted" style="font-size:13px">✓ ${esc(p.text)} (${nice(p.answered)})</div>`).join('') : ''}
+    <p class="muted" style="font-size:12px;margin-top:6px">Private: your prayer list is never included in reports.</p></div>`;
+}
+
+/* ---------- book notes (private: never in reports) ---------- */
+function bookNotesHTML(b) {
+  const notes = (S.bookNotes || []).filter(n => n.book === b.title);
+  return `<div class="cfg" style="margin:0 0 6px">
+    <textarea id="bnText" placeholder="A thought, quote or takeaway from ${esc(b.title)}" style="min-height:64px"></textarea>
+    <div class="row" style="margin-top:6px"><input type="number" id="bnPage" placeholder="Page" style="width:90px"><span class="grow"></span>
+      ${notes.length ? '<button class="btn small" data-act="bncopy">Copy all</button>' : ''}<button class="btn small accent" data-act="bnadd" data-book="${esc(b.title)}">Add note</button></div>
+    ${notes.slice().reverse().map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div><button class="btn link small" data-bndel="${n.id}">✕</button></div>`).join('')}
+    <p class="muted" style="font-size:12px;margin-top:6px">Private: book notes are never included in reports.</p></div>`;
+}
+function bookNotesText(title) {
+  return `${title}: my notes\n\n` + (S.bookNotes || []).filter(n => n.book === title).map(n => `${n.page ? 'p. ' + n.page + ': ' : ''}${n.text}`).join('\n\n');
+}
+
+/* ---------- add to calendar (Google Calendar link, or an .ics file for other calendars) ---------- */
+const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+function calDays(hs) { return [...new Set(hs.flatMap(h => (isWeekly(h) ? [h.dueDay ?? 6] : planDays(h))))].sort(); }
+function calEvent(ref) {
+  const d = view.date || todayISO();
+  if (ref.startsWith('b:')) {
+    const b = S.blocks.find(x => x.id === ref.slice(2)), hs = S.habits.filter(h => h.block === b.id);
+    const mins = Math.max(15, hs.reduce((a, h) => a + (minutesFor(h, d) || 0), 0));
+    let t = 0; const lines = hs.map(h => { const m = minutesFor(h, d); const line = `${fmtTime(addMin(b.start, t))} ${h.name}${m ? ` (${fmtMin(m)})` : ''}`; t += m; return line; });
+    return { title: b.name, start: b.start, mins, details: lines.join('\n'), days: calDays(hs) };
+  }
+  const h = S.habits.find(x => x.id === ref.slice(2)), b = blockOf(h);
+  let start = h.time || '07:00';
+  if (b) { let t = 0; for (const x of S.habits.filter(y => y.block === b.id)) { if (x.id === h.id) break; t += minutesFor(x, d) || 0; } start = addMin(b.start, t); }
+  let details = '';
+  if (h.kind === 'exercise') { const w = workoutFor(d); if (w) details = `${w.name}: ${w.desc || ''}`; }
+  if (h.kind === 'book') { const bk = bookAt(h, d); if (bk) details = `${tgt(h, d)} pages of ${bk.title}`; }
+  return { title: h.kind === 'book' ? `Read: ${bookAt(h, d)?.title || h.name}` : h.name, start, mins: Math.max(10, minutesFor(h, d) || 15), details, days: calDays([h]), fixed: !!b };
+}
+function addMin(t, m) { const [H, M] = t.split(':').map(Number), x = H * 60 + M + m; return `${String(Math.floor(x / 60) % 24).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; }
+const stamp = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+function calModal(ref) {
+  const ev = calEvent(ref);
+  modal(`<h2>Add to calendar</h2><p><b>${esc(ev.title)}</b></p>
+    <div class="row"><label class="field grow">Start date<input type="date" id="cDate" value="${view.date || todayISO()}"></label>
+    <label class="field" style="width:130px">Time<input type="time" id="cTime" value="${ev.start}"></label></div>
+    <p class="muted">${fmtMin(ev.mins)}${ev.details ? '<br>' + esc(ev.details).replace(/\n/g, '<br>') : ''}</p>
+    <p><label class="switch"><input type="checkbox" id="cRepeat" checked> Repeat every ${ev.days.length === 7 ? 'day' : ev.days.map(x => DAYS[x]).join(', ')}</label></p>
+    <div class="actions"><button class="btn" data-m="ics">Other calendar (.ics)</button><button class="btn primary" data-m="google">Google Calendar</button></div>
+    <button class="btn link small" data-m="x" style="margin-top:6px">Cancel</button>`);
+  $('#modal').onclick = e => {
+    const m = e.target.closest('[data-m]'); if (!m) return;
+    if (m.dataset.m === 'x') return closeModal();
+    const d = $('#cDate').value || todayISO(), t = $('#cTime').value || ev.start, rep = $('#cRepeat').checked;
+    if (ref.startsWith('h:') && !ev.fixed) { const h = S.habits.find(x => x.id === ref.slice(2)); h.time = t; save(); }
+    const rule = rep ? `RRULE:FREQ=WEEKLY;BYDAY=${ev.days.map(x => BYDAY[x]).join(',')}` : '';
+    let endD = d, endT = addMin(t, ev.mins); if (endT < t) endD = addDays(d, 1);
+    const s0 = stamp(d, t), s1 = stamp(endD, endT), desc = (ev.details ? ev.details + '\n\n' : '') + 'From Iron Sharpens';
+    if (m.dataset.m === 'google') {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      window.open(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.title)}&dates=${s0}/${s1}&ctz=${encodeURIComponent(tz)}&details=${encodeURIComponent(desc)}${rule ? '&recur=' + encodeURIComponent(rule) : ''}`, '_blank');
+    } else {
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Iron Sharpens//EN', 'BEGIN:VEVENT', `UID:${uid()}@ironsharpens`, `DTSTAMP:${stamp(todayISO(), '00:00')}`,
+        `DTSTART:${s0}`, `DTEND:${s1}`, `SUMMARY:${ev.title.replace(/[,;]/g, ' ')}`, `DESCRIPTION:${desc.replace(/\n/g, '\\n').replace(/[,;]/g, ' ')}`, ...(rule ? [rule] : []), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = `${ev.title.replace(/[^\w -]/g, '')}.ics`; a.click();
+    }
+    closeModal();
+  };
 }
 
 /* ---------- report ---------- */
@@ -351,14 +459,71 @@ function smsLink(text) {
   const sep = /iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?';
   return `sms:${nums.join(',')}${sep}body=${encodeURIComponent(text)}`;
 }
+/* Partner report frequency: daily, weekly (on a chosen day) or monthly (last day of the month) */
+const freq = () => S.reportFreq || 'daily';
+function isReportDay(d) {
+  if (freq() === 'weekly') return parse(d).getDay() === (S.reportDay ?? 6);
+  if (freq() === 'monthly') return d === endOfMonth(d);
+  return true;
+}
+const freqWord = () => ({ daily: '', weekly: ' week', monthly: ' month' }[freq()]);
+/* Last period end on or before d (its report day), and whether that report is still unsent */
+function lastPeriodEnd(d) {
+  if (freq() === 'weekly') { let x = d; while (parse(x).getDay() !== (S.reportDay ?? 6)) x = addDays(x, -1); return x; }
+  if (freq() === 'monthly') return d === endOfMonth(d) ? d : addDays(d.slice(0, 8) + '01', -1);
+  return d;
+}
+function pendingEnd(d) {                               // a past week/month whose report was never sent
+  if (freq() === 'daily' || isReportDay(d) || !S.partners.length) return null;
+  const e = lastPeriodEnd(d);
+  if (S.startDate && e < S.startDate) return null;
+  return (S.sentPeriod || {})[e] || S.sent[e] ? null : e;
+}
+function periodReport(d, days, label) {
+  days = days.filter(x => !S.startDate || x >= S.startDate);
+  const L = [`Iron Sharpens: ${S.profile.name || ''} – ${label}`];
+  let all = 0, ok = 0; const miss = [], notes = [];
+  for (const h of S.habits) {
+    if (!h.share) continue;
+    let a = 0, m = 0;
+    for (const x of days) if (scheduled(h, x) || (isWeekly(h) && S.log[x]?.[h.id])) { a++; if (met(h, S.log[x]?.[h.id], x) === true) m++; }
+    all += a; ok += m;
+    if (a && m < a) miss.push(`${m === 0 ? '❌' : '🔸'} ${h.name}: ${m}/${a}`);
+    for (const x of days) { const n = S.log[x]?.[h.id]?.note; if (n) notes.push(`   ${nice(x)}: "${n}"`); }
+  }
+  L.push(`Score: ${ok}/${all}${all ? ` (${Math.round(ok / all * 100)}%)` : ''} · days saved ${days.filter(x => S.log[x]).length}/${days.length}`);
+  const fLine = FIVE_F.map(([k, n]) => {
+    let t = 0, g = 0;
+    for (const h of S.habits) if (h.share && fOf(h) === k) for (const x of days) if (scheduled(h, x)) { t++; if (met(h, S.log[x]?.[h.id], x) === true) g++; }
+    return t ? `${n} ${Math.round(g / t * 100)}%` : null;
+  }).filter(Boolean).join(' · ');
+  if (fLine) L.push(fLine);
+  if (miss.length) L.push('', `⚠️ MISSED:`, ...miss);
+  if (notes.length) L.push('', 'Notes:', ...notes);
+  L.push('', `💪 DONE: ${ok} goal${ok === 1 ? '' : 's'}`);
+  return L.join('\n');
+}
+const reportEnd = d => (freq() !== 'daily' && !isReportDay(d) && d === todayISO() && pendingEnd(d)) || d;
+function reportFor(d) {
+  if (freq() === 'weekly') {
+    const days = []; for (let i = 6; i >= 0; i--) days.push(addDays(d, -i));
+    return periodReport(d, days, `week of ${nice(days[0])} – ${nice(d)}`);
+  }
+  if (freq() === 'monthly') {
+    const days = monthDays(d.slice(0, 7)).filter(x => x <= d);
+    return periodReport(d, days, monthName(d.slice(0, 7)));
+  }
+  return reportText(d);
+}
 function sendReport(d) {
   if (!S.partners.length) { toast('Add a partner in Settings first'); return; }
-  S.sent[d] = true; save();
-  location.href = smsLink(reportText(d));
+  if (!isReportDay(d) && freq() !== 'daily') d = pendingEnd(d) || d;   // late: send the period that just ended
+  S.sent[d] = true; (S.sentPeriod = S.sentPeriod || {})[d] = true; save();
+  location.href = smsLink(reportFor(d));
   setTimeout(render, 500);
 }
 function shareReport(d) {
-  const text = reportText(d);
+  const text = reportFor(reportEnd(d));
   if (navigator.share) navigator.share({ text }).catch(() => {});
   else navigator.clipboard?.writeText(text).then(() => toast('Report copied'));
 }
@@ -376,33 +541,38 @@ function setDate(d) {
 function renderToday() {
   const d = view.date, t = todayISO(), draft = getDraft();
   const sc = dayScore(d, draft);
-  let html = `<div class="datebar">
-      <button class="btn" data-act="prev">◀</button>
-      <div class="d">${d === t ? 'Today' : nice(d)}<div class="muted">${d === t ? nice(d) : ''}</div></div>
-      <button class="btn" data-act="next" ${d >= t ? 'disabled' : ''}>▶</button></div>`;
+  const ed = editable(d), tm = dayTime(d, draft), fin = S.final && S.final[d];
+  const status = S.sent[d] ? '<span class="chip ok">Sent</span>' : fin ? '<span class="chip ok">Day saved</span>'
+    : S.partners.length && d === t && isReportDay(d) ? `<span class="chip warn">${freq() === 'daily' ? 'Not sent' : 'Report due'}</span>`
+    : d === t && pendingEnd(d) ? '<span class="chip warn">Report overdue</span>' : '';
+  const useBlocks = S.groupBy === 'block' && (S.blocks || []).length;
+  let html = `<div class="card top-sum"><div class="datebar">
+      <button class="btn" data-act="prev" aria-label="Previous day">◀</button>
+      <div class="d">${d === t ? 'Today' : nice(d)}${d === t ? ` <span class="muted">${nice(d)}</span>` : ''}
+        <div class="sumline"><b>${sc.done}/${sc.total}</b> goals${tm.total ? ` · ${fmtMin(tm.total)}${tm.left && tm.left < tm.total ? ` (${fmtMin(tm.left)} left)` : ''}` : ''} ${status}</div></div>
+      <button class="btn" data-act="next" ${d >= t ? 'disabled' : ''} aria-label="Next day">▶</button></div></div>`;
 
-  const ed = editable(d);
   if (incomplete(d)) html += `<div class="banner bad">No record was saved for this day. Marked incomplete.</div>`;
   else if (!ed) html += `<div class="banner">Locked: days older than ${EDIT_DAYS} days can't be changed.</div>`;
   else if (!S.log[d] && d !== t) html += `<div class="banner">Not saved yet. You have until ${nice(addDays(d, EDIT_DAYS))} to save this day.</div>`;
   if (installEvt && !isInstalled() && !S.hideInstall && d === t) html += `<div class="banner ok row"><span class="grow">Install Iron Sharpens as an app on this device?</span>
       <button class="btn small primary" data-install="1">Install</button><button class="btn small" data-act="hideinstall">Not now</button></div>`;
-  if (S.partners.length && !S.sent[d] && d === t) html += `<div class="banner">Report not sent today.</div>`;
-  else if (S.sent[d]) html += `<div class="banner ok">Report sent to partners.</div>`;
-
-  const tm = dayTime(d, draft);
-  html += `<div class="card"><div class="row"><div class="grow"><span class="score">${sc.done}/${sc.total} goals</span>
-           ${tm.total ? `<div class="muted">Time planned: <b>${fmtMin(tm.total)}</b>${tm.left && tm.left < tm.total ? ` · ${fmtMin(tm.left)} left` : tm.left ? '' : ' · all done'}</div>` : ''}</div>
-           ${view.dirty ? '<span class="unsaved">Unsaved</span>' : ''}</div>`;
+  html += `<div class="card list">`;
   if (!S.habits.length) html += `<p class="muted">No habits yet. Add some in Settings.</p>`;
-
+  if ((S.blocks || []).length && S.habits.length) html += `<div class="seg"><button class="${useBlocks ? '' : 'on'}" data-group="f">Five F's</button><button class="${useBlocks ? 'on' : ''}" data-group="block">Time blocks</button></div>`;
+  const keyOf = h => (useBlocks ? blockOf(h)?.id || '_any' : fOf(h));
+  const ordered = useBlocks ? [...sortedBlocks().flatMap(b => S.habits.filter(h => h.block === b.id)), ...S.habits.filter(h => !blockOf(h))] : byF(S.habits);
   let curF = null;
-  for (const h of byF(S.habits)) {
-    if (fOf(h) !== curF) {
-      curF = fOf(h);
-      const g = S.habits.filter(x => fOf(x) === curF && scheduled(x, d));
+  for (const h of ordered) {
+    if (keyOf(h) !== curF) {
+      curF = keyOf(h);
+      const g = S.habits.filter(x => keyOf(x) === curF && scheduled(x, d));
       const ok = g.filter(x => met(x, draft[x.id], d) === true).length;
-      html += `<div class="fhead"><span>${FIVE_F.find(f => f[0] === curF)[1]}</span><span class="muted">${g.length ? `${ok}/${g.length}` : ''}</span></div>`;
+      if (useBlocks) {
+        const b = S.blocks.find(x => x.id === curF), mins = g.reduce((a, x) => a + minutesFor(x, d), 0);
+        html += `<div class="fhead"><span>${b ? `${esc(b.name)} <span class="muted">${fmtTime(b.start)}${mins ? ' · ' + fmtMin(mins) : ''}</span>` : 'Anytime'}</span>
+          <span class="muted">${g.length ? `${ok}/${g.length}` : ''}${b ? ` <button class="btn link small" data-cal="b:${b.id}" title="Add to calendar">📅</button>` : ''}</span></div>`;
+      } else html += `<div class="fhead"><span>${FIVE_F.find(f => f[0] === curF)[1]}</span><span class="muted">${g.length ? `${ok}/${g.length}` : ''}</span></div>`;
     }
     const on = scheduled(h, d), e = draft[h.id] || {};
     let sub = '';
@@ -427,35 +597,59 @@ function renderToday() {
     } else if (isNum(h) && hasTgt(h, d)) sub = `Goal ${h.cmp === 'ge' ? 'at least' : 'at or under'} ${esc(h.target)} ${esc(h.unit || '')}`;
     if (on && h.sched === 'perweek') sub = (sub ? sub + ' · ' : '') + `${h.perWeek}×/week`;
     if (on) { const mm = minutesFor(h, d); if (mm) sub = (sub ? sub + ' · ' : '') + fmtMin(mm); }
+    const growing = d === t && isNum(h) && h.cmp === 'ge' && !h.track && !(S.final && S.final[d]);          // still counting up today: don't flag yet
     let ctl;
     if (isNum(h)) {
       const m = met(h, e, d);
-      ctl = `<div class="num"><input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
-             <span class="met ${m === true ? 'y' : m === false ? 'n' : ''}">${m === true ? '✓' : m === false ? '✗' : ''}</span></div>`;
+      ctl = `<div class="num">${isCounter(h) && ed ? `<button class="btn small plus" data-plus="${h.id}">+1</button>` : ''}<input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
+             <span class="met ${m === true ? 'y' : m === false && !growing ? 'n' : ''}">${m === true ? '✓' : m === false && !growing ? '✗' : ''}</span></div>`;
     } else {
       ctl = `<div class="yn"><button class="y ${e.v === true ? 'on' : ''}" data-yn="${h.id}" data-v="1">Yes</button>
              <button class="n ${e.v === false ? 'on' : ''}" data-yn="${h.id}" data-v="0">No</button></div>`;
     }
-    const miss = missed(h, d, draft) && (met(h, e, d) === false || !view.dirty);
+    const miss = !growing && missed(h, d, draft);
     const note = e.note ? `<div class="note">"${esc(e.note)}" <button class="btn link small" data-note="${h.id}">edit</button></div>` : '';
-    html += `<div class="habit ${on || isWeekly(h) ? '' : 'off'} ${miss ? 'miss' : ''}" style="border-top:0"><div class="grow"><div class="name">${esc(h.kind === 'book' ? (bookAt(h, d)?.title || h.name) : h.name)}${h.share ? '' : ' <span class="tag">private</span>'}</div>
-             ${sub ? `<div class="sub">${sub}</div>` : ''}${note}</div>${ctl}</div>`;
+    const isPrayer = h.id === 'prayer' || /pray/i.test(h.name);
+    const open = (S.prayers || []).filter(p => !p.answered).length;
+    html += `<div class="habit ${on || isWeekly(h) ? '' : 'off'} ${miss ? 'miss' : ''}" style="border-top:0"><div class="grow"><div class="name">${esc(h.kind === 'book' ? (bookAt(h, d)?.title || h.name) : h.name)}${h.share ? '' : ' <span class="tag">private</span>'}
+             <button class="btn link small cal" data-cal="h:${h.id}" title="Add to calendar">📅</button></div>
+             ${sub ? `<div class="sub">${sub}</div>` : ''}${note}
+             ${h.kind === 'book' && bookAt(h, d) ? (() => { const n = (S.bookNotes || []).filter(x => x.book === bookAt(h, d).title).length;
+               return `<button class="btn link small" data-act="booktoggle">${S.bookOpen ? '▾ Hide' : '▸ Show'} book notes${n ? ` (${n})` : ''}</button>`; })() : ''}
+             ${isPrayer ? `<button class="btn link small" data-act="prayertoggle">${S.prayerOpen ? '▾ Hide' : '▸ Show'} prayer list${open ? ` (${open})` : ''}</button>` : ''}</div>${ctl}</div>`;
+    if (isPrayer && S.prayerOpen) html += prayerListHTML();
+    if (h.kind === 'book' && S.bookOpen && bookAt(h, d)) html += bookNotesHTML(bookAt(h, d));
   }
-  const who = S.partners.length ? S.partners.map(p => esc(p.name)).join(', ') : 'partners';
-  if (ed) html += `<div class="actions"><button class="btn accent" data-act="allyes">✓ Yes, made all goals</button>
-           <button class="btn" data-act="save" ${view.dirty ? '' : 'disabled'}>Save</button></div>
-           <button class="btn primary big" style="margin-top:8px" data-act="savesend" ${view.dirty || S.log[d] ? '' : 'disabled'}>Save &amp; Send to ${who}</button>`;
   html += `</div>`;
-  if (S.log[d] && !view.dirty) html += `<div class="row" style="margin-bottom:8px"><button class="btn small" data-act="share">Share / copy report</button>
-             <button class="btn small" data-act="preview">Preview report</button></div>`;
-  if (S.routine.on && exerciseHabit() && d >= weekStart(t)) html += `<div class="row"><button class="btn link small" data-act="reshuffle">Reshuffle this week's workouts</button></div>`;
+  // small links under the list
+  html += `<div class="row wrap minilinks">${!isReportDay(d) && S.partners.length && !(d === t && pendingEnd(d)) ? `<span class="muted" style="font-size:12px;padding:4px 0">${freq() === 'weekly' ? `Report goes ${DAYS[S.reportDay ?? 6]}` : 'Report goes at month end'}</span><button class="btn link small" data-act="send">Send now</button>` : ''}
+    ${S.log[d] ? '<button class="btn link small" data-act="preview">Preview report</button><button class="btn link small" data-act="share">Share / copy</button>' : ''}
+    ${S.routine.on && exerciseHabit() && d >= weekStart(t) ? '<button class="btn link small" data-act="reshuffle">Reshuffle workouts</button>' : ''}
+    <button class="btn link small" data-act="savehelp">How saving works</button></div>`;
+  // sticky action bar (always reachable with your thumb)
+  const rday = isReportDay(d), pend = d === t && pendingEnd(d);
+  if (ed) html += `<div class="actionbar ${rday || pend ? '' : 'two'}"><button class="btn accent" data-act="allyes">✓ All goals</button>
+      <button class="btn ${rday || pend ? '' : 'primary'}" data-act="save">${fin ? 'Saved ✓' : 'End of day'}</button>
+      ${rday ? `<button class="btn primary" data-act="savesend">Save &amp; Send${freqWord()}</button>`
+        : pend ? `<button class="btn primary" data-act="send">Send last${freqWord()}</button>` : ''}</div>`;
   return html;
 }
 
 function setEntry(id, patch) {
   const dr = getDraft();
   dr[id] = Object.assign({}, dr[id], patch);
-  view.dirty = true;
+  persistDay();                                  // auto-save as you go
+}
+function persistDay() {
+  if (!editable(view.date)) return;
+  const dr = getDraft(), clean = {};
+  for (const [k, e] of Object.entries(dr)) {
+    if (!S.habits.some(h => h.id === k)) continue;
+    if ((e.v === undefined || e.v === '' || e.v === null) && !e.note) continue;
+    clean[k] = e;
+  }
+  if (Object.keys(clean).length) S.log[view.date] = clean; else delete S.log[view.date];
+  save(); view.dirty = false;
 }
 function askNote(h, then) {
   const cur = getDraft()[h.id]?.note || '';
@@ -485,16 +679,10 @@ function allYes() {
 
 function saveDay(andSend) {
   if (!editable(view.date)) { toast('This day is locked'); return; }
-  const dr = getDraft(), clean = {};
-  for (const [k, e] of Object.entries(dr)) {
-    if (!S.habits.some(h => h.id === k)) continue;
-    if ((e.v === undefined || e.v === '' || e.v === null) && !e.note) continue;
-    clean[k] = e;
-  }
-  if (Object.keys(clean).length) S.log[view.date] = clean; else delete S.log[view.date];
-  save(); view.dirty = false; view.draft = null;
+  persistDay(); view.draft = null;
+  (S.final = S.final || {})[view.date] = true; save();                     // final record for the day
   if (andSend) { render(); return sendReport(view.date); }
-  toast('Saved'); render();
+  toast('Day saved'); render();
 }
 
 /* ---------- History ---------- */
@@ -597,12 +785,27 @@ function renderSettings() {
   });
   html += `</div>`;
 
+  const fq = freq();
+  html += `<div class="card"><h2>Partner reports</h2><p class="muted">How often Save &amp; Send texts your accountability partners.</p>
+    <div class="seg">${['daily', 'weekly', 'monthly'].map(f => `<button class="${fq === f ? 'on' : ''}" data-freq="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join('')}</div>
+    ${fq === 'weekly' ? `<p class="muted" style="margin:8px 0 2px">Send on</p><div class="days">${DAYS.map((n, i) => `<button type="button" class="${(S.reportDay ?? 6) === i ? 'on' : ''}" data-rday="${i}">${n}</button>`).join('')}</div>` : ''}
+    <p class="muted" style="margin-top:6px">${fq === 'daily' ? 'Each day: score, missed items and notes.' : fq === 'weekly' ? 'Each week: score, each F, which goals were missed and how often, and any notes.' : 'On the last day of the month: score, each F, missed goals and notes.'} On other days the button is just End of day.</p></div>`;
   html += `<div class="card"><div class="row"><h2 class="grow">Accountability partners</h2><button class="btn small accent" data-act="addpartner">+ Add</button></div>`;
   if (!S.partners.length) html += `<p class="muted">No partners yet.</p>`;
   S.partners.forEach((pt, i) => {
     html += `<div class="list-item"><div class="grow"><b>${esc(pt.name)}</b><div class="muted">${esc(pt.phone)}</div></div>
       <button class="btn small" data-delpartner="${i}">Remove</button></div>`;
   });
+  html += `</div>`;
+
+  html += `<div class="card"><div class="row"><h2 class="grow">Time blocks</h2><button class="btn small accent" data-act="addblock">+ Add</button></div>
+    <p class="muted">Group items into blocks like Morning or Evening, then add a whole block to your calendar.</p>`;
+  for (const b of sortedBlocks()) {
+    const hs = S.habits.filter(h => h.block === b.id), mins = hs.reduce((a, h) => a + (Number(h.minutes) || 0), 0);
+    html += `<div class="list-item"><div class="grow"><b>${esc(b.name)}</b> <span class="muted">${fmtTime(b.start)}${mins ? ' · ' + fmtMin(mins) : ''}</span>
+      <div class="muted">${hs.map(h => esc(h.name)).join(', ') || 'No items yet'}</div></div>
+      <button class="btn small" data-cal="b:${b.id}">📅</button><button class="btn small" data-editblock="${b.id}">Edit</button></div>`;
+  }
   html += `</div>`;
 
   const fac = S.facilitator || (S.facilitator = { name: '', email: '' });
@@ -670,7 +873,8 @@ function habitModal(h) {
         <label class="field">Reach goal by<input type="date" id="hGoalDate" value="${esc(h.goalDate || '')}"></label></div>
         <p class="muted">With a starting value and a date, the daily target steps from start to goal and auto-fills each day.</p>
         <p><label class="switch"><input type="checkbox" id="hTrack" ${h.track ? 'checked' : ''}> No date: target to work toward (done when entered)</label></p>
-        <p><label class="switch"><input type="checkbox" id="hPrefill" ${h.prefill === 'last' ? 'checked' : ''}> Auto-fill with the last entry</label></p>` : ''}
+        <p><label class="switch"><input type="checkbox" id="hPrefill" ${h.prefill === 'last' ? 'checked' : ''}> Auto-fill with the last entry</label></p>
+        <p><label class="switch"><input type="checkbox" id="hCounter" ${isCounter(h) ? 'checked' : ''}> Show a +1 button (for counting glasses, meals, etc.)</label></p>` : ''}
       <label class="field">Five F's area${fSelect(h, 'id="hF"')}</label>
       ${schedHTML(h)}
       <p><label class="switch"><input type="checkbox" id="hShare" ${h.share ? 'checked' : ''}> Share with partners</label></p>
@@ -681,6 +885,7 @@ function habitModal(h) {
     h.name = $('#hName')?.value.trim() ?? h.name;
     if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
       h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target';
+      if ($('#hCounter')) h.counter = $('#hCounter').checked;
       const sv = $('#hStart').value === '' ? '' : Number($('#hStart').value), gd = $('#hGoalDate').value;
       const base = h.id === 'weight' ? h._cw0 : h.startValue;
       if (sv !== base || gd !== (h.goalDate || '') || h.target !== h._t0) { h.glideStart = todayISO(); h.startValue = sv; h._cw0 = sv; }   // new plan starts today
@@ -752,6 +957,7 @@ function importData(file) {
 function render() {
   if (!S.setupDone) return runSetup('full');
   $('#tabs').hidden = false;
+  document.body.classList.toggle('has-actionbar', view.tab === 'today' && editable(view.date));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
   $('#app').innerHTML = view.tab === 'today' ? renderToday() : view.tab === 'history' ? renderHistory() : renderSettings();
   if (view.tab === 'today' && !editable(view.date)) document.querySelectorAll('#app [data-yn], #app [data-num], #app [data-note]').forEach(el => (el.disabled = true));
@@ -779,6 +985,19 @@ $('#app').addEventListener('click', e => {
   }
   if (ds.note) return askNote(S.habits.find(x => x.id === ds.note));
   if (ds.newbook) return newBookModal(S.habits.find(x => x.id === ds.newbook));
+  if (ds.cal) return calModal(ds.cal);
+  if (ds.plus) {
+    const cur = Number(getDraft()[ds.plus]?.v) || 0;
+    setEntry(ds.plus, { v: cur + 1 }); render();
+    toast(`${S.habits.find(x => x.id === ds.plus).name}: ${cur + 1}`); return;
+  }
+  if (ds.group) { S.groupBy = ds.group; save(); return render(); }
+  if (ds.editblock) return blockModal(S.blocks.find(b => b.id === ds.editblock));
+  if (ds.pans) { const p = S.prayers.find(x => x.id === ds.pans); p.answered = todayISO(); save(); toast('Praise God!'); return render(); }
+  if (ds.freq) { S.reportFreq = ds.freq; save(); return render(); }
+  if (ds.rday !== undefined) { S.reportDay = +ds.rday; save(); return render(); }
+  if (ds.bndel) { if (confirm('Delete this note?')) { S.bookNotes = S.bookNotes.filter(x => x.id !== ds.bndel); save(); render(); } return; }
+  if (ds.pdel) { if (confirm('Remove this request?')) { S.prayers = S.prayers.filter(x => x.id !== ds.pdel); save(); render(); } return; }
   if (ds.install) return doInstall();
   if (ds.day) { view.tab = 'today'; view.date = ds.day; view.draft = null; view.dirty = false; return render(); }
   if (ds.edit) return habitModal(S.habits.find(x => x.id === ds.edit));
@@ -790,10 +1009,16 @@ $('#app').addEventListener('click', e => {
     case 'allyes': return allYes();
     case 'save': return saveDay();
     case 'savesend': return saveDay(true);
-    case 'send': return sendReport(view.date);
+    case 'send': {
+      const pe = view.date === todayISO() && pendingEnd(view.date);
+      if (pe) return sendReport(view.date);                         // sends the finished week/month
+      // "Send now" mid-period: send what's there so far
+      if (!S.partners.length) { toast('Add a partner in Settings first'); return; }
+      location.href = smsLink(reportFor(view.date)); return;
+    }
     case 'share': return shareReport(view.date);
     case 'preview': {
-      modal(`<h2>Report preview</h2><pre style="white-space:pre-wrap;font:inherit">${esc(reportText(view.date))}</pre>
+      modal(`<h2>Report preview</h2><pre style="white-space:pre-wrap;font:inherit;font-size:14px">${esc(reportFor(reportEnd(view.date)))}</pre>
         <div class="actions"><button class="btn" data-m="x">Close</button><button class="btn primary" data-m="send">Send</button></div>`);
       $('#modal').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b) return; closeModal(); if (b.dataset.m === 'send') sendReport(view.date); };
       return;
@@ -805,6 +1030,28 @@ $('#app').addEventListener('click', e => {
     case 'routineoff': S.routine.on = false; save(); return render();
     case 'export': return exportData();
     case 'hideinstall': S.hideInstall = true; save(); return render();
+    case 'savehelp':
+      modal(`<h2>How saving works</h2><p>Everything saves automatically as you enter it.</p>
+        <p><b>✓ All goals</b> marks everything done (weight and counts fill in their targets).</p>
+        <p><b>End of day</b> closes the day without sending. <b>Save &amp; Send</b> closes it and opens a text to your partners.</p>
+        <p class="muted">Blanks count as missed after either one, or once the day is over. You can still edit a day for ${EDIT_DAYS} days.</p>
+        <div class="actions"><span></span><button class="btn primary" data-m="x">Got it</button></div>`);
+      $('#modal').onclick = ev => { if (ev.target.closest('[data-m]')) closeModal(); };
+      return;
+    case 'booktoggle': S.bookOpen = !S.bookOpen; save(); return render();
+    case 'bnadd': {
+      const text = $('#bnText').value.trim(); if (!text) { toast('Type a note first'); return; }
+      (S.bookNotes = S.bookNotes || []).push({ id: uid(), book: t.dataset.book, page: $('#bnPage').value, text, date: todayISO() });
+      save(); toast('Note saved'); return render();
+    }
+    case 'bncopy': {
+      const b = bookAt(S.habits.find(h => h.kind === 'book'), view.date), txt = bookNotesText(b.title);
+      if (navigator.share) navigator.share({ text: txt }).catch(() => {}); else navigator.clipboard?.writeText(txt).then(() => toast('Notes copied'));
+      return;
+    }
+    case 'prayertoggle': S.prayerOpen = !S.prayerOpen; save(); return render();
+    case 'prayadd': { const v = $('#prayNew').value.trim(); if (!v) return; (S.prayers = S.prayers || []).push({ id: uid(), text: v, added: todayISO(), answered: null }); save(); render(); setTimeout(() => $('#prayNew')?.focus(), 30); return; }
+    case 'addblock': return blockModal(null);
     case 'monthemail': return emailMonthly(view.month);
     case 'monthpreview': {
       modal(`<h2>${monthName(view.month)}</h2><pre style="white-space:pre-wrap;font:inherit;font-size:14px">${esc(monthReport(view.month))}</pre>
@@ -819,6 +1066,7 @@ $('#app').addEventListener('click', e => {
   }
 });
 
+$('#app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'prayNew') { e.preventDefault(); document.querySelector('[data-act="prayadd"]').click(); } });
 $('#app').addEventListener('input', e => {
   if (!S.setupDone || view.inSetup) return;
   const el = e.target;

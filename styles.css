@@ -35,7 +35,7 @@ p { margin: 4px 0 8px; }
 .btn.small { padding: 6px 10px; font-size: 13px; }
 .btn.link { background: none; padding: 4px; color: var(--accent); }
 .btn:disabled { opacity: .45; cursor: default; }
-input[type=text], input[type=number], input[type=tel], input[type=date], select, textarea {
+input[type=text], input[type=number], input[type=tel], input[type=date], input[type=time], select, textarea {
   width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--ctl); background: #fff; }
 textarea { min-height: 90px; resize: vertical; }
 label.field { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
@@ -120,3 +120,42 @@ label.field > input, label.field > select, label.field > textarea { margin-top: 
 .foot { text-align: center; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
 .foot sup, sup { font-size: .6em; line-height: 0; }
 .row.goals > label.field { flex: 1 1 40%; width: auto !important; min-width: 120px; }
+.habit .name .cal { padding: 0 4px; font-size: 14px; vertical-align: 1px; opacity: .75; }
+.fhead .btn.link { padding: 0 2px; }
+.num .plus { padding: 7px 10px; background: var(--yes-bg); color: var(--forest); font-weight: 800; }
+
+/* ---------- compact daily screen ---------- */
+.top { padding: 6px 12px; padding-top: calc(6px + env(safe-area-inset-top)); }
+.top .sym { height: 26px; }
+main { padding: 6px 8px; }
+.card { padding: 8px 10px; margin-bottom: 6px; }
+.top-sum { padding: 6px; }
+.datebar { margin: 0; gap: 6px; }
+.datebar .btn { padding: 0; width: 44px; height: 44px; flex: none; }
+.datebar .d { font-size: 15px; line-height: 1.25; flex: 1; }
+.datebar .d .muted { font-weight: 600; font-size: 13px; }
+.sumline { font: 600 13px/1.3 "Open Sans", Arial, sans-serif; color: var(--ink); margin-top: 1px; }
+.chip { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: var(--ctl); margin-left: 4px; vertical-align: 1px; }
+.chip.ok { background: var(--yes-bg); color: var(--forest); }
+.chip.warn { background: #FBF4EC; color: #7A5128; }
+.banner { padding: 6px 10px; margin-bottom: 6px; font-size: 13px; }
+.card.list { padding-top: 2px; padding-bottom: 4px; }
+.fhead { margin: 8px 0 0; padding-bottom: 2px; font-size: 14px; }
+.habit { padding: 5px 0; gap: 6px; min-height: 46px; }
+.habit .name { font-size: 15px; line-height: 1.25; }
+.habit .sub { font-size: 12px; line-height: 1.3; }
+.habit .sub:empty { display: none; }
+.habit.miss { margin: 0 -10px; padding-left: 10px; padding-right: 10px; }
+.yn button { width: 46px; height: 40px; }
+.num input { width: 72px; height: 40px; }
+.num .plus { height: 40px; }
+.seg { display: flex; margin: 6px 0 0; border: 1px solid var(--line); border-radius: var(--ctl); overflow: hidden; }
+.seg button { flex: 1; border: 0; background: #fff; padding: 8px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg button.on { background: var(--forest); color: #fff; }
+.minilinks { gap: 2px 10px; margin: 0 2px 6px; }
+.actionbar { position: fixed; left: 0; right: 0; bottom: calc(49px + env(safe-area-inset-bottom)); z-index: 6; display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 6px;
+  padding: 6px 8px; background: rgba(247,248,244,.97); border-top: 1px solid var(--line); max-width: 640px; margin: 0 auto; }
+.actionbar .btn { height: 46px; padding: 0 6px; font-size: 14px; }
+body.has-actionbar { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+.tabs button { padding: 13px 0; }
+.actionbar.two { grid-template-columns: 1fr 1fr; }
