@@ -202,6 +202,9 @@ function met(h, e, d) {
   }
   return e.v === true;
 }
+/* Make-ups: a missed goal rolled to a later date; doing it there counts the original as made up */
+const madeUp = (h, d) => (S.makeups || []).some(m => m.h === h.id && m.from === d && m.done);
+const rolled = (h, d) => (S.makeups || []).some(m => m.h === h.id && m.from === d);
 function missed(h, d, entries) {
   if (!scheduled(h, d)) return false;
   const m = met(h, (entries || S.log[d] || {})[h.id], d);
@@ -558,6 +561,15 @@ function renderToday() {
   if (installEvt && !isInstalled() && !S.hideInstall && d === t) html += `<div class="banner ok row"><span class="grow">Install Iron Sharpens as an app on this device?</span>
       <button class="btn small primary" data-install="1">Install</button><button class="btn small" data-act="hideinstall">Not now</button></div>`;
   html += `<div class="card list">`;
+  const mus = (S.makeups || []).filter(m => m.to === d && S.habits.some(h => h.id === m.h));
+  if (mus.length) {
+    html += `<div class="fhead"><span>Make-ups</span><span class="muted">${mus.filter(m => m.done).length}/${mus.length}</span></div>`;
+    for (const m of mus) {
+      const h = S.habits.find(x => x.id === m.h);
+      html += `<div class="habit" style="border-top:0"><div class="grow"><div class="name">${esc(h.name)}</div><div class="sub">Making up ${nice(m.from)}${Number(h.minutes) ? ' · ' + fmtMin(Number(h.minutes)) : ''}</div></div>
+        <div class="yn"><button class="y ${m.done ? 'on' : ''}" data-mu="${m.id}" data-v="1" ${ed ? '' : 'disabled'}>Done</button><button class="n" data-mudel="${m.id}" title="Remove make-up" ${ed ? '' : 'disabled'}>✕</button></div></div>`;
+    }
+  }
   if (!S.habits.length) html += `<p class="muted">No habits yet. Add some in Settings.</p>`;
   if ((S.blocks || []).length && S.habits.length) html += `<div class="seg"><button class="${useBlocks ? '' : 'on'}" data-group="f">Five F's</button><button class="${useBlocks ? 'on' : ''}" data-group="block">Time blocks</button></div>`;
   const keyOf = h => (useBlocks ? blockOf(h)?.id || '_any' : fOf(h));
@@ -959,6 +971,12 @@ function render() {
   $('#tabs').hidden = false;
   document.body.classList.toggle('has-actionbar', view.tab === 'today' && editable(view.date));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
+  if (view.tab === 'dash') {
+    if (typeof Dash !== 'undefined') { $('#app').innerHTML = Dash.render(); return; }
+    $('#app').innerHTML = '<div class="card muted">Loading dashboard…</div>';
+    loadScript('dashboard.js').then(render).catch(() => { $('#app').innerHTML = '<div class="card">Could not load the dashboard. Check your connection.</div>'; });
+    return;
+  }
   $('#app').innerHTML = view.tab === 'today' ? renderToday() : view.tab === 'history' ? renderHistory() : renderSettings();
   if (view.tab === 'today' && !editable(view.date)) document.querySelectorAll('#app [data-yn], #app [data-num], #app [data-note]').forEach(el => (el.disabled = true));
 }
@@ -994,6 +1012,8 @@ $('#app').addEventListener('click', e => {
   if (ds.group) { S.groupBy = ds.group; save(); return render(); }
   if (ds.editblock) return blockModal(S.blocks.find(b => b.id === ds.editblock));
   if (ds.pans) { const p = S.prayers.find(x => x.id === ds.pans); p.answered = todayISO(); save(); toast('Praise God!'); return render(); }
+  if (ds.mu) { const m = S.makeups.find(x => x.id === ds.mu); m.done = !m.done; save(); if (m.done) toast('Made up ✓'); return render(); }
+  if (ds.mudel) { if (confirm('Remove this make-up?')) { S.makeups = S.makeups.filter(x => x.id !== ds.mudel); save(); render(); } return; }
   if (ds.freq) { S.reportFreq = ds.freq; save(); return render(); }
   if (ds.rday !== undefined) { S.reportDay = +ds.rday; save(); return render(); }
   if (ds.bndel) { if (confirm('Delete this note?')) { S.bookNotes = S.bookNotes.filter(x => x.id !== ds.bndel); save(); render(); } return; }
@@ -1090,7 +1110,7 @@ $('#app').addEventListener('change', e => {
   if (e.target.id === 'monthSel') view.month = e.target.value;
 });
 
-window.App = { get S() { return S; }, set S(v) { S = v; }, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
+window.App = { get S() { return S; }, set S(v) { S = v; }, get view() { return view; }, render, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 render();

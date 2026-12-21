@@ -1,6 +1,6 @@
 /* Iron Sharpens service worker: works offline. Core files are cached up front;
    setup.js and workouts.js are cached only if they were ever loaded. */
-const CACHE = 'iron-sharpens-v4';
+const CACHE = 'iron-sharpens-v5';
 const CORE = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'symbiz-compact-white.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

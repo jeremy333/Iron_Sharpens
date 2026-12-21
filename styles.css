@@ -159,3 +159,36 @@ main { padding: 6px 8px; }
 body.has-actionbar { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
 .tabs button { padding: 13px 0; }
 .actionbar.two { grid-template-columns: 1fr 1fr; }
+
+/* ---------- dashboard ---------- */
+.dash-head { padding: 6px; text-align: center; }
+.dash-head .btn.link { margin-top: 2px; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-bottom: 6px; }
+.mcard { background: #fff; border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); border-top: 4px solid var(--leaf); }
+.mcard.good { border-top-color: var(--forest); }
+.mcard.warn { border-top-color: var(--accent); }
+.mcard .big { font: 800 26px/1.1 Nunito, Arial, sans-serif; color: var(--head); }
+.mcard .lbl { font-weight: 700; font-size: 13px; color: var(--ink); margin-top: 2px; }
+.mcard .sub { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+.frow { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.frow .fname { width: 62px; font-weight: 700; font-size: 13px; color: var(--head); }
+.frow .bar, .hrow .bar { height: 10px; }
+.frow .fpct { width: 40px; text-align: right; font-weight: 700; font-size: 13px; }
+.heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.heat .hd { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); }
+.hc { aspect-ratio: 1; border: 0; border-radius: var(--ctl); font-size: 12px; font-weight: 700; color: var(--head); padding: 0; min-height: 34px; }
+.hc.ln { background: #fff; border: 1px dashed var(--line); color: #b6bab2; }
+.hc.l0 { background: #F3E3D2; color: #7A5128; }
+.hc.l1 { background: #E5EFD9; }
+.hc.l2 { background: #C6E09F; }
+.hc.l3 { background: var(--leaf); }
+.hc.l4 { background: var(--forest); color: #fff; }
+.hc.today { outline: 2px solid var(--head); outline-offset: 1px; }
+.legend { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+.legend .hc { width: 14px; height: 14px; min-height: 0; display: inline-block; }
+.hrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.hrow:first-of-type { border-top: 0; }
+.hrow .nm { font-weight: 600; font-size: 14px; margin-bottom: 3px; }
+.hrow .hnum { width: 80px; text-align: right; font-size: 13px; }
+.hrow .miss { color: var(--no); font-size: 12px; font-weight: 600; }
+.tabs button { font-size: 14px; }
