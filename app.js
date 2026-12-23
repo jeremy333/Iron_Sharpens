@@ -3,6 +3,18 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
+const APP_VERSION = '2026.12.23';
+/* Force the newest version: refresh the offline copy and the browser cache, then reload */
+async function forceUpdate() {
+  toast('Updating…');
+  try {
+    const files = ['./', 'index.html', 'app.js', 'styles.css', 'setup.js', 'workouts.js', 'dashboard.js', 'requests.js', 'manifest.json', 'sw.js'];
+    await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
+    if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+    if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.update().catch(() => {});
+  } catch {}
+  location.reload();
+}
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1151,7 +1163,7 @@ $('#app').addEventListener('change', e => {
   if (e.target.id === 'monthSel') view.month = e.target.value;
 });
 
-window.App = { get S() { return S; }, set S(v) { S = v; }, get view() { return view; }, render, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
+window.App = { get S() { return S; }, set S(v) { S = v; }, get view() { return view; }, render, forceUpdate, APP_VERSION, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 render();

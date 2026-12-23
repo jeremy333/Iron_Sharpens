@@ -33,6 +33,9 @@ const Requests = (() => {
   }
 
   const score = q => q.yes - q.no;
+  const updateCard = () => `<div class="card"><div class="row"><div class="grow"><b>App version</b> <span class="muted">${App.APP_VERSION}</span>
+      <div class="muted" style="font-size:12px">Requests that are marked Done arrive in new versions. Tap Update to get the latest now.</div></div>
+      <button class="btn primary" data-rq="update">Update</button></div></div>`;
   function render() {
     if (list === null && !err && !busy) { load().then(refresh); }
     let h = `<div class="card"><div class="row"><h2 class="grow">Ideas &amp; requests</h2><button class="btn small" data-rq="back">Done</button></div>
@@ -41,7 +44,7 @@ const Requests = (() => {
       <textarea id="rqDetails" placeholder="Details (optional)" style="min-height:54px;margin-top:6px" maxlength="1000"></textarea>
       <div class="row" style="margin-top:6px"><label class="switch grow"><input type="checkbox" id="rqName" checked> Show my first name${S.profile.name ? ` (${esc(S.profile.name.split(' ')[0])})` : ''}</label>
       <button class="btn accent" data-rq="add">Submit</button></div></div>`;
-    if (err === 'not-set') return h + `<div class="card"><p><b>The request board isn't connected yet.</b></p><p class="muted">The app owner needs to deploy the Google Sheet script and paste its link into requests.js.</p></div>`;
+    if (err === 'not-set') return h + updateCard() + `<div class="card"><p><b>The request board isn't connected yet.</b></p><p class="muted">The app owner needs to deploy the Google Sheet script and paste its link into requests.js.</p></div>`;
     if (err === 'offline') h += `<div class="banner">Can't reach the request board right now${list ? '; showing the last copy' : ''}.</div>`;
     if (busy && !list) return h + `<div class="card muted">Loading requests…</div>`;
     const sorted = (list || []).slice().sort((a, b) => (a.status === 'Done') - (b.status === 'Done') || score(b) - score(a) || b.yes - a.yes || (b.created || '').localeCompare(a.created || ''));
@@ -55,7 +58,7 @@ const Requests = (() => {
         <div class="votes"><button class="${q.mine === 1 ? 'on y' : ''}" data-vote="${esc(q.id)}" data-v="1" aria-label="Vote yes">👍 ${q.yes}</button>
           <button class="${q.mine === -1 ? 'on n' : ''}" data-vote="${esc(q.id)}" data-v="-1" aria-label="Vote no">👎 ${q.no}</button></div></div>`;
     });
-    return h + `</div><p class="muted" style="font-size:12px;text-align:center">One vote per phone per request. Tap your vote again to take it back.</p>`;
+    return h + `</div><p class="muted" style="font-size:12px;text-align:center">One vote per phone per request. Tap your vote again to take it back.</p>` + updateCard();
   }
   const refresh = () => { if (App.view.tab === 'requests') $('#app').innerHTML = render(); };
 
@@ -63,6 +66,7 @@ const Requests = (() => {
     if (App.view.tab !== 'requests') return;
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.rq === 'back') { App.view.tab = 'settings'; return App.render(); }
+    if (b.dataset.rq === 'update') { b.disabled = true; b.textContent = 'Updating…'; return App.forceUpdate(); }
     if (b.dataset.rq === 'add') {
       const title = $('#rqTitle').value.trim(), details = $('#rqDetails').value.trim();
       if (title.length < 5) { toast('Write a short sentence first'); return; }
