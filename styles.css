@@ -192,3 +192,17 @@ body.has-actionbar { padding-bottom: calc(118px + env(safe-area-inset-bottom)); 
 .hrow .hnum { width: 80px; text-align: right; font-size: 13px; }
 .hrow .miss { color: var(--no); font-size: 12px; font-weight: 600; }
 .tabs button { font-size: 14px; }
+.num.bp input { width: 58px; }
+.num.bp .slash { font-weight: 800; color: var(--muted); }
+
+/* ---------- requests ---------- */
+.rq { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.rq:first-child { border-top: 0; }
+.rq.done { opacity: .6; }
+.rq .rank { font: 800 16px/1 Nunito, Arial, sans-serif; color: var(--leaf); width: 22px; padding-top: 3px; text-align: center; }
+.rq .nm { font-weight: 700; color: var(--head); }
+.rq .sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: pre-wrap; }
+.votes { display: flex; flex-direction: column; gap: 4px; }
+.votes button { border: 1px solid var(--line); background: #fff; border-radius: var(--ctl); min-width: 58px; height: 34px; font-weight: 700; font-size: 13px; }
+.votes button.on.y { background: var(--yes-bg); border-color: var(--forest); color: var(--forest); }
+.votes button.on.n { background: var(--no-bg); border-color: var(--no); color: var(--no); }

@@ -7,7 +7,7 @@ A daily habit tracker for your phone with accountability partners. Your data sta
 ## Put it on GitHub Pages
 
 1. On github.com, create a new **public** repository named `iron-sharpens`.
-2. Choose **Add file → Upload files** and upload everything in this folder, including the `icons` folder. Click **Commit changes**.
+2. Choose **Add file → Upload files** and upload everything in this folder, including the 4 images. Click **Commit changes**.
 3. Go to **Settings → Pages**. Under "Branch," choose `main` and `/ (root)`, then click **Save**.
 4. Wait a minute or two. The app will be at `https://YOUR-USERNAME.github.io/iron-sharpens/`.
 
@@ -31,10 +31,14 @@ A daily habit tracker for your phone with accountability partners. Your data sta
 
 1. `index.html`, `app.js`, `styles.css`: the app you use every day.
 2. `setup.js`, `workouts.js`: the setup wizard and workout library. These load only during setup, so daily use stays light.
-3. `manifest.json`, `sw.js`, `icons/`: let the app install on a phone and work offline.
+3. `manifest.json`, `sw.js`, and the 4 images: let the app install on a phone and work offline.
 
 ## Backups
 
 All data is stored on the phone. Use **Settings → Save backup file** now and then, and **Restore backup** to move to a new phone.
 
 Workout suggestions follow the CDC Physical Activity Guidelines and ACSM strength-training guidance. They are general fitness guidance, not medical advice.
+
+## Request board
+
+Settings → **Ideas & requests** lets anyone using the app suggest changes and vote yes or no on others' ideas, with the most popular on top. It's stored in a Google Sheet through a small Google Apps Script. See `apps-script/SETUP.md` to connect it.

@@ -193,7 +193,20 @@ function doneThisWeek(h, d, excludeDay) {
   }
   return null;
 }
+/* Blood pressure: two readings, systolic (e.v) and diastolic (e.v2); met when both are at or under goal */
+const isBP = h => h.kind === 'bp';
+const bpSet = x => x !== undefined && x !== '' && x !== null;
+function lastBP(h, d) {
+  const days = Object.keys(S.log).filter(x => x < d && bpSet(S.log[x][h.id]?.v) && bpSet(S.log[x][h.id]?.v2)).sort();
+  const e = days.length ? S.log[days[days.length - 1]][h.id] : null;
+  return e ? `${e.v}/${e.v2}` : '';
+}
 function met(h, e, d) {
+  if (isBP(h)) {
+    if (!e || !bpSet(e.v) || !bpSet(e.v2)) return null;
+    const okS = !bpSet(h.target) || Number(e.v) <= Number(h.target), okD = !bpSet(h.target2) || Number(e.v2) <= Number(h.target2);
+    return okS && okD;
+  }
   if (!e || e.v === undefined || e.v === '' || e.v === null) return null;
   if (isNum(h)) {
     d = d || todayISO();
@@ -377,6 +390,7 @@ function reportText(d) {
     const mark = m === true ? '✅' : m === false ? '❌' : '⬜';
     const isMiss = m !== true && scheduled(h, d);
     let txt = `${mark} ${h.name}`;
+    if (isBP(h) && x && bpSet(x.v) && bpSet(x.v2)) txt += `: ${x.v}/${x.v2} ${h.unit || 'mmHg'}${bpSet(h.target) ? ` (goal ≤${h.target}/${h.target2 || '–'})` : ''}`;
     if (h.kind === 'book') { const b = bookAt(h, d); txt = `${mark} ${b.title}: ${x && x.v !== '' ? x.v : 0} pages (goal ${tgt(h, d)}) – ${pagesBefore(h, d) + (Number(x?.v) || 0)}/${b.pages}, finish by ${nice(b.due)}`; }
     else if (isNum(h) && glideOn(h) && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''} (today's target ${tgt(h, d)}, goal ${h.target} by ${nice(h.goalDate)})`;
     else if (isNum(h) && h.track && x && x.v !== '') txt += `: ${x.v}${h.unit ? ' ' + h.unit : ''}${hasTgt(h, d) ? ` (target ${h.target}, ${toGo(h, Number(x.v))})` : ''}`;
@@ -601,6 +615,8 @@ function renderToday() {
       if (!b) sub = 'No book yet';
       else if (bookDone(h, d)) sub = `Finished "${esc(b.title)}"` + (d === t && !b.end ? ` <button class="btn small accent" data-newbook="${h.id}">Start next book</button>` : '');
       else sub = `${read + (Number(e.v) || 0)}/${b.pages} pages read · <b>${tgt(h, d)} pages</b> today · finish by ${nice(b.due)}${d > b.due ? ' (overdue)' : ''}`;
+    } else if (isBP(h)) {
+      sub = `Systolic / diastolic${bpSet(h.target) || bpSet(h.target2) ? ` · goal at or under ${esc(h.target || '–')}/${esc(h.target2 || '–')}` : ''} ${esc(h.unit || 'mmHg')}`;
     } else if (isNum(h) && glideOn(h)) {
       sub = `Today's target <b>${tgt(h, d)} ${esc(h.unit || '')}</b> · goal ${esc(h.target)} by ${nice(h.goalDate)}`;
     } else if (isNum(h) && h.track) {
@@ -611,7 +627,12 @@ function renderToday() {
     if (on) { const mm = minutesFor(h, d); if (mm) sub = (sub ? sub + ' · ' : '') + fmtMin(mm); }
     const growing = d === t && isNum(h) && h.cmp === 'ge' && !h.track && !(S.final && S.final[d]);          // still counting up today: don't flag yet
     let ctl;
-    if (isNum(h)) {
+    if (isBP(h)) {
+      const m = met(h, e, d), last = lastBP(h, d).split('/');
+      ctl = `<div class="num bp"><input type="number" inputmode="numeric" data-bps="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(last[0] || 'Sys')}" aria-label="Systolic">
+             <span class="slash">/</span><input type="number" inputmode="numeric" data-bpd="${h.id}" value="${esc(e.v2 ?? '')}" placeholder="${esc(last[1] || 'Dia')}" aria-label="Diastolic">
+             <span class="met ${m === true ? 'y' : m === false ? 'n' : ''}">${m === true ? '✓' : m === false ? '✗' : ''}</span></div>`;
+    } else if (isNum(h)) {
       const m = met(h, e, d);
       ctl = `<div class="num">${isCounter(h) && ed ? `<button class="btn small plus" data-plus="${h.id}">+1</button>` : ''}<input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
              <span class="met ${m === true ? 'y' : m === false && !growing ? 'n' : ''}">${m === true ? '✓' : m === false && !growing ? '✗' : ''}</span></div>`;
@@ -657,7 +678,7 @@ function persistDay() {
   const dr = getDraft(), clean = {};
   for (const [k, e] of Object.entries(dr)) {
     if (!S.habits.some(h => h.id === k)) continue;
-    if ((e.v === undefined || e.v === '' || e.v === null) && !e.note) continue;
+    if ((e.v === undefined || e.v === '' || e.v === null) && !bpSet(e.v2) && !e.note) continue;
     clean[k] = e;
   }
   if (Object.keys(clean).length) S.log[view.date] = clean; else delete S.log[view.date];
@@ -679,7 +700,7 @@ function askNote(h, then) {
 function allYes() {
   const d = view.date;
   for (const h of S.habits) {
-    if (!scheduled(h, d)) continue;
+    if (!scheduled(h, d) || isBP(h)) continue;                 // a blood pressure reading must be measured, never filled in
     if (isNum(h)) {
       const cur = getDraft()[h.id]?.v;
       const fv = fillValue(h, d);
@@ -726,7 +747,7 @@ function renderHistory() {
 }
 
 /* ---------- Settings ---------- */
-const KIND_LABEL = { check: 'Yes / No', number: 'Number', weekly: 'Weekly', book: 'Book', moral: 'Yes / No + note', exercise: 'Exercise' };
+const KIND_LABEL = { check: 'Yes / No', number: 'Number', weekly: 'Weekly', book: 'Book', bp: 'Blood pressure', moral: 'Yes / No + note', exercise: 'Exercise' };
 function schedText(h) {
   if (isWeekly(h)) return 'Due ' + DAYS[h.dueDay ?? 6] + (Number(h.minutes) ? ` · ${fmtMin(Number(h.minutes))}` : '');
   const pd = planDays(h);
@@ -838,6 +859,8 @@ function renderSettings() {
     html += `</div>`;
   }
 
+  html += `<div class="card"><div class="row"><div class="grow"><h2>Ideas &amp; requests</h2><p class="muted" style="margin:0">Suggest changes and vote on others' ideas.</p></div>
+    <button class="btn accent" data-act="requests">Open</button></div></div>`;
   html += installCard();
   const lb = S.lastBackup ? nice(S.lastBackup) : 'never';
   html += `<div class="card"><h2>Backup</h2><p class="muted">Your data lives only on this phone. Last backup: ${lb}.</p>
@@ -869,7 +892,7 @@ function habitModal(h) {
   const isNew = !h;
   h = h ? JSON.parse(JSON.stringify(h)) : { id: uid(), name: '', kind: 'check', days: ALL.slice(), sched: 'days', perWeek: 3, minutes: '', share: true, target: '', unit: '', cmp: 'le', dueDay: 6,
     startDate: todayISO(), pages: '', startPage: 0, due: addDays(todayISO(), 30), minPerPage: 2 };
-  const KINDS = ['check', 'number', 'weekly', 'book'];
+  const KINDS = ['check', 'number', 'weekly', 'book', 'bp'];
   h._t0 = h.target;
   h._cw0 = h.id === 'weight' ? (lastValue(h, addDays(todayISO(), 1)) ?? h.startValue ?? '') : '';
   const draw = () => {
@@ -878,6 +901,9 @@ function habitModal(h) {
       <label class="field">${h.kind === 'book' ? 'Book title' : 'Name'}<input type="text" id="hName" value="${esc(h.name)}" placeholder="${h.kind === 'book' ? 'e.g. Good to Great' : 'e.g. Read Bible'}"></label>
       ${KINDS.includes(h.kind) ? `<div class="row wrap">${kindBtns}</div>` : `<p class="muted">Type: ${KIND_LABEL[h.kind]}</p>`}
       ${h.kind === 'number' && h.id === 'weight' ? weightFields(h) : ''}
+      ${isBP(h) ? `<div class="row wrap goals"><label class="field">Systolic goal (top, at or under)<input type="number" id="hTarget" value="${esc(h.target ?? '')}" placeholder="e.g. 130"></label>
+        <label class="field">Diastolic goal (bottom, at or under)<input type="number" id="hTarget2" value="${esc(h.target2 ?? '')}" placeholder="e.g. 80"></label></div>
+        <p class="muted">Enter both numbers each time you take a reading. "All goals" never fills these in. Ask your doctor what goal is right for you.</p>` : ''}
       ${h.kind === 'number' && h.id !== 'weight' ? `<div class="row"><label class="field grow">Goal<input type="number" step="any" id="hTarget" value="${esc(h.target)}"></label>
         <label class="field" style="width:80px">Unit<input type="text" id="hUnit" value="${esc(h.unit)}"></label>
         <label class="field" style="width:120px">Goal is<select id="hCmp"><option value="le" ${h.cmp !== 'ge' ? 'selected' : ''}>at or under</option><option value="ge" ${h.cmp === 'ge' ? 'selected' : ''}>at least</option></select></label></div>
@@ -895,7 +921,8 @@ function habitModal(h) {
   };
   const grab = () => {
     h.name = $('#hName')?.value.trim() ?? h.name;
-    if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
+    if (isBP(h) && $('#hTarget2')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.target2 = $('#hTarget2').value === '' ? '' : Number($('#hTarget2').value); h.unit = 'mmHg'; }
+    else if ($('#hTarget')) { h.target = $('#hTarget').value === '' ? '' : Number($('#hTarget').value); h.unit = $('#hUnit').value.trim(); h.cmp = $('#hCmp').value;
       h.track = $('#hTrack').checked; h.prefill = $('#hPrefill').checked ? 'last' : 'target';
       if ($('#hCounter')) h.counter = $('#hCounter').checked;
       const sv = $('#hStart').value === '' ? '' : Number($('#hStart').value), gd = $('#hGoalDate').value;
@@ -971,6 +998,13 @@ function render() {
   $('#tabs').hidden = false;
   document.body.classList.toggle('has-actionbar', view.tab === 'today' && editable(view.date));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
+  if (view.tab === 'requests') {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'settings'));
+    if (typeof Requests !== 'undefined') { $('#app').innerHTML = Requests.render(); return; }
+    $('#app').innerHTML = '<div class="card muted">Loading…</div>';
+    loadScript('requests.js').then(render).catch(() => { $('#app').innerHTML = '<div class="card">Could not load requests. Check your connection.</div>'; });
+    return;
+  }
   if (view.tab === 'dash') {
     if (typeof Dash !== 'undefined') { $('#app').innerHTML = Dash.render(); return; }
     $('#app').innerHTML = '<div class="card muted">Loading dashboard…</div>';
@@ -1050,6 +1084,7 @@ $('#app').addEventListener('click', e => {
     case 'routineoff': S.routine.on = false; save(); return render();
     case 'export': return exportData();
     case 'hideinstall': S.hideInstall = true; save(); return render();
+    case 'requests': view.tab = 'requests'; if (typeof Requests !== 'undefined') Requests.reload(); window.scrollTo(0, 0); return render();
     case 'savehelp':
       modal(`<h2>How saving works</h2><p>Everything saves automatically as you enter it.</p>
         <p><b>✓ All goals</b> marks everything done (weight and counts fill in their targets).</p>
@@ -1090,6 +1125,12 @@ $('#app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.i
 $('#app').addEventListener('input', e => {
   if (!S.setupDone || view.inSetup) return;
   const el = e.target;
+  if (el.dataset.bps || el.dataset.bpd) {
+    const id = el.dataset.bps || el.dataset.bpd;
+    setEntry(id, el.dataset.bps ? { v: el.value === '' ? '' : Number(el.value) } : { v2: el.value === '' ? '' : Number(el.value) });
+    const h = S.habits.find(x => x.id === id), m = met(h, getDraft()[id], view.date), mk = el.parentElement.querySelector('.met');
+    mk.textContent = m === true ? '✓' : m === false ? '✗' : ''; mk.className = 'met ' + (m === true ? 'y' : m === false ? 'n' : '');
+  }
   if (el.dataset.num) {
     setEntry(el.dataset.num, { v: el.value === '' ? '' : Number(el.value) });
     const h = S.habits.find(x => x.id === el.dataset.num), m = met(h, getDraft()[h.id], view.date);

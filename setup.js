@@ -19,6 +19,7 @@ const SUGGESTED = [
   { id: 'weight', f: 'fitness', name: 'Weight', kind: 'number', unit: 'lb', cmp: 'le', target: '', track: true, prefill: 'last', desc: 'Target weight and date; the daily target steps down and auto-fills' },
   { id: 'calories', f: 'fitness', name: 'Calories', kind: 'number', unit: 'cal', cmp: 'le', target: 2200, goalLabel: 'Daily calorie goal', desc: 'Daily total under your own calorie goal' },
   { id: 'meals', f: 'fitness', name: 'Meals', kind: 'number', unit: 'meals', cmp: 'le', target: 3, goalLabel: 'Meals per day', desc: 'Number of meals, at or under your goal' },
+  { id: 'bp', f: 'fitness', name: 'Blood pressure', kind: 'bp', unit: 'mmHg', target: 130, target2: 80, share: false, desc: 'Systolic / diastolic reading; private unless you share it' },
   { id: 'water', f: 'fitness', name: 'Water', kind: 'number', unit: 'glasses', cmp: 'ge', target: 8 },
   { id: 'sleep', f: 'fitness', name: 'Sleep', kind: 'number', unit: 'hrs', cmp: 'ge', target: 7 },
   // Finance
@@ -121,6 +122,9 @@ const Setup = (() => {
           h += `<p class="muted" id="wPace">${paceNote(x)}</p>`;
         }
       }
+      if (x.kind === 'bp') h += `<div class="row wrap goals"><label class="field">Systolic goal (top)<input type="number" data-wtarget="${x.id}" value="${esc(x.target ?? '')}"></label>
+          <label class="field">Diastolic goal (bottom)<input type="number" data-wtarget2="${x.id}" value="${esc(x.target2 ?? '')}"></label></div>
+          <p class="muted">Each reading is entered as two numbers, like 128 / 82. It's met when both are at or under your goal. Ask your doctor what goal is right for you.</p>`;
       if (x.kind === 'moral') h += `<p class="muted">If you tap No, a box opens to describe it, and that note is sent to your partners.</p>`;
       h += A.schedHTML(x);
       h += `<label class="field" style="max-width:170px">Five F's area${A.fSelect(x, `data-wf="${x.id}"`)}</label></div>`;
@@ -179,9 +183,10 @@ const Setup = (() => {
   }
   function makeHabit(s) {
     const t = A.todayISO();
-    return { id: s.id, name: s.name, kind: s.kind, f: s.f || 'faith', days: s.days || [0, 1, 2, 3, 4, 5, 6], share: true,
+    return { id: s.id, name: s.name, kind: s.kind, f: s.f || 'faith', days: s.days || [0, 1, 2, 3, 4, 5, 6], share: s.share ?? true,
       sched: s.sched || 'days', perWeek: s.perWeek || 3, minutes: s.minutes ?? '',
       target: s.target ?? '', unit: s.unit || '', cmp: s.cmp || 'le', dueDay: s.dueDay ?? 6,
+      ...(s.kind === 'bp' ? { target2: s.target2 ?? '' } : {}),
       track: !!s.track, prefill: s.prefill || 'target', startValue: '', goalDate: '', glideStart: t,
       ...(s.kind === 'book' ? { pages: '', startPage: 0, due: A.addDays(t, 30), minPerPage: s.minPerPage || 2, startDate: t } : {}) };
   }
@@ -191,6 +196,7 @@ const Setup = (() => {
     document.querySelectorAll('[data-wtarget]').forEach(el => { const h = w.picked[el.dataset.wtarget]; h.target = el.value === '' ? '' : Number(el.value); });
     document.querySelectorAll('[data-wunit]').forEach(el => (w.picked[el.dataset.wunit].unit = el.value.trim()));
     document.querySelectorAll('[data-wcmp]').forEach(el => (w.picked[el.dataset.wcmp].cmp = el.value));
+    document.querySelectorAll('[data-wtarget2]').forEach(el => (w.picked[el.dataset.wtarget2].target2 = el.value === '' ? '' : Number(el.value)));
     document.querySelectorAll('[data-wstart]').forEach(el => (w.picked[el.dataset.wstart].startValue = el.value === '' ? '' : Number(el.value)));
     document.querySelectorAll('[data-wgoaldate]').forEach(el => {
       const h = w.picked[el.dataset.wgoaldate]; h.goalDate = el.value; h.glideStart = A.todayISO();

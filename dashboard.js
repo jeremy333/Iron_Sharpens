@@ -96,6 +96,13 @@ const Dash = (() => {
       const fin = books(bk).filter(b => b.end && b.end >= pr.start && b.end <= pr.end).length + (bookDone(bk, addDays(todayISO(), 1)) && bk.startDate <= pr.end ? 1 : 0);
       cards.push(card(pages, 'Pages read', `${fin} book${fin === 1 ? '' : 's'} finished`));
     }
+    const bp = S.habits.find(h => h.kind === 'bp');
+    if (bp) {
+      const rs = daysOf(pr).map(d => S.log[d]?.[bp.id]).filter(e => e && e.v !== '' && e.v != null && e.v2 !== '' && e.v2 != null);
+      if (rs.length) { const aS = Math.round(rs.reduce((a, e) => a + Number(e.v), 0) / rs.length), aD = Math.round(rs.reduce((a, e) => a + Number(e.v2), 0) / rs.length);
+        const ok = (!bp.target || aS <= bp.target) && (!bp.target2 || aD <= bp.target2);
+        cards.push(card(`${aS}/${aD}`, 'Avg blood pressure', `${rs.length} reading${rs.length > 1 ? 's' : ''}${bp.target ? ` · goal ≤${bp.target}/${bp.target2 || '–'}` : ''}`, ok ? 'good' : 'warn')); }
+    }
     const mv = S.habits.find(h => h.kind === 'moral');
     if (mv && st.byH[mv.id]) { const H = st.byH[mv.id]; cards.push(card(`${H.made}/${H.made + H.missed}`, 'Moral victories', H.missed ? `${H.missed} setback${H.missed > 1 ? 's' : ''}` : 'no setbacks', H.missed ? '' : 'good')); }
     html += `<div class="mgrid">${cards.join('')}</div>`;
