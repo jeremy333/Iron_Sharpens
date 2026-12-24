@@ -206,3 +206,12 @@ body.has-actionbar { padding-bottom: calc(118px + env(safe-area-inset-bottom)); 
 .votes button { border: 1px solid var(--line); background: #fff; border-radius: var(--ctl); min-width: 58px; height: 34px; font-weight: 700; font-size: 13px; }
 .votes button.on.y { background: var(--yes-bg); border-color: var(--forest); color: var(--forest); }
 .votes button.on.n { background: var(--no-bg); border-color: var(--no); color: var(--no); }
+
+/* answered number boxes: green on goal, red off goal, amber still counting, gray half-filled */
+.num input.ok { background: var(--yes-bg); border: 2px solid var(--forest); color: var(--forest); font-weight: 700; }
+.num input.bad { background: var(--no-bg); border: 2px solid var(--no); color: var(--no); font-weight: 700; }
+.num input.prog { background: #FBF4EC; border: 2px solid var(--accent); color: #7A5128; font-weight: 700; }
+.num input.part { border: 2px solid var(--muted); }
+.num input { text-align: center; padding: 7px 4px; -moz-appearance: textfield; appearance: textfield; }
+.num input::-webkit-inner-spin-button, .num input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.num.bp input { width: 62px; }

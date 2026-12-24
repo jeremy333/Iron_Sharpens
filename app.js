@@ -3,8 +3,10 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.23';
+const APP_VERSION = '2026.12.24';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
+/* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
+const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
 async function forceUpdate() {
   toast('Updating…');
   try {
@@ -641,12 +643,13 @@ function renderToday() {
     let ctl;
     if (isBP(h)) {
       const m = met(h, e, d), last = lastBP(h, d).split('/');
-      ctl = `<div class="num bp"><input type="number" inputmode="numeric" data-bps="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(last[0] || 'Sys')}" aria-label="Systolic">
-             <span class="slash">/</span><input type="number" inputmode="numeric" data-bpd="${h.id}" value="${esc(e.v2 ?? '')}" placeholder="${esc(last[1] || 'Dia')}" aria-label="Diastolic">
+      const bc = boxClass(m, false);
+      ctl = `<div class="num bp"><input type="number" inputmode="numeric" class="${bpSet(e.v) ? bc || 'part' : ''}" data-bps="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(last[0] || 'Sys')}" aria-label="Systolic">
+             <span class="slash">/</span><input type="number" inputmode="numeric" class="${bpSet(e.v2) ? bc || 'part' : ''}" data-bpd="${h.id}" value="${esc(e.v2 ?? '')}" placeholder="${esc(last[1] || 'Dia')}" aria-label="Diastolic">
              <span class="met ${m === true ? 'y' : m === false ? 'n' : ''}">${m === true ? '✓' : m === false ? '✗' : ''}</span></div>`;
     } else if (isNum(h)) {
       const m = met(h, e, d);
-      ctl = `<div class="num">${isCounter(h) && ed ? `<button class="btn small plus" data-plus="${h.id}">+1</button>` : ''}<input type="number" inputmode="decimal" step="any" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
+      ctl = `<div class="num">${isCounter(h) && ed ? `<button class="btn small plus" data-plus="${h.id}">+1</button>` : ''}<input type="number" inputmode="decimal" step="any" class="${boxClass(m, growing)}" data-num="${h.id}" value="${esc(e.v ?? '')}" placeholder="${esc(fillValue(h, d) ?? '')}">
              <span class="met ${m === true ? 'y' : m === false && !growing ? 'n' : ''}">${m === true ? '✓' : m === false && !growing ? '✗' : ''}</span></div>`;
     } else {
       ctl = `<div class="yn"><button class="y ${e.v === true ? 'on' : ''}" data-yn="${h.id}" data-v="1">Yes</button>
@@ -1141,6 +1144,7 @@ $('#app').addEventListener('input', e => {
     const id = el.dataset.bps || el.dataset.bpd;
     setEntry(id, el.dataset.bps ? { v: el.value === '' ? '' : Number(el.value) } : { v2: el.value === '' ? '' : Number(el.value) });
     const h = S.habits.find(x => x.id === id), m = met(h, getDraft()[id], view.date), mk = el.parentElement.querySelector('.met');
+    el.parentElement.querySelectorAll('input').forEach(i => { i.className = i.value === '' ? '' : boxClass(m, false) || 'part'; });
     mk.textContent = m === true ? '✓' : m === false ? '✗' : ''; mk.className = 'met ' + (m === true ? 'y' : m === false ? 'n' : '');
   }
   if (el.dataset.num) {
@@ -1148,6 +1152,8 @@ $('#app').addEventListener('input', e => {
     const h = S.habits.find(x => x.id === el.dataset.num), m = met(h, getDraft()[h.id], view.date);
     el.nextElementSibling.textContent = m === true ? '✓' : m === false ? '✗' : '';
     el.nextElementSibling.className = 'met ' + (m === true ? 'y' : m === false ? 'n' : '');
+    const grow = view.date === todayISO() && h.cmp === 'ge' && !h.track && !(S.final && S.final[view.date]);
+    el.className = el.value === '' ? '' : boxClass(m, grow);
     const sv = document.querySelector('[data-act="save"]'); if (sv) sv.disabled = false;
   }
   if (el.dataset.prof) { S.profile[el.dataset.prof] = el.value; save(); }
