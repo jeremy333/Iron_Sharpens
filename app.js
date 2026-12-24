@@ -3,7 +3,7 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.24';
+const APP_VERSION = '2026.12.24b';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
 /* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
 const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
@@ -56,9 +56,27 @@ function doInstall() {
   view.tab = 'settings'; render();
   setTimeout(() => document.getElementById('installCard')?.scrollIntoView({ behavior: 'smooth' }), 50);
 }
+/* Check whether a newer version is on the site */
+let updState = '';                              // '', 'checking', 'current', 'available:<ver>', 'offline'
+async function checkUpdate() {
+  updState = 'checking'; render();
+  try {
+    const txt = await (await fetch('app.js?check=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (txt.match(/APP_VERSION = '([^']+)'/) || [])[1];
+    updState = v && v !== APP_VERSION ? 'available:' + v : 'current';
+  } catch { updState = 'offline'; }
+  render();
+}
+function versionRow() {
+  const st = updState;
+  const msg = st === 'checking' ? 'Checking…' : st === 'current' ? '✓ You have the latest version' : st === 'offline' ? "Can't check right now. Are you online?"
+    : st.startsWith('available:') ? `<b style="color:var(--forest)">New version ${esc(st.slice(10))} is ready</b>` : '';
+  return `<div class="row" style="margin-top:6px"><div class="grow"><b>Version</b> <span class="muted">${APP_VERSION}</span>${msg ? `<div style="font-size:13px">${msg}</div>` : ''}</div>
+    ${st.startsWith('available:') ? '<button class="btn primary" data-act="doupdate">Update now</button>' : `<button class="btn" data-act="checkupdate" ${st === 'checking' ? 'disabled' : ''}>Check for updates</button>`}</div>`;
+}
 function installCard() {
-  if (isInstalled()) return `<div class="card" id="installCard"><h2>App</h2><p class="muted">Running as an installed app.</p></div>`;
-  return `<div class="card" id="installCard"><h2>Install</h2>
+  if (isInstalled()) return `<div class="card" id="installCard"><h2>App</h2><p class="muted" style="margin:0">Running as an installed app.</p>${versionRow()}</div>`;
+  return `<div class="card" id="installCard"><h2>Install</h2>${versionRow()}
     ${installEvt ? `<button class="btn primary big" data-install="1">Install as a full app</button><p class="muted">Gets its own icon and window, and works offline.</p>` : ''}
     <h3>Phone</h3><p class="muted">Android (Chrome): menu ⋮ → <b>Install app</b> or <b>Add to Home screen</b>. iPhone (Safari): Share → <b>Add to Home Screen</b>.</p>
     <h3>Desktop: full app</h3><p class="muted">Chrome or Edge: click the install icon at the right end of the address bar, or menu ⋮ → <b>Cast, save, and share</b> → <b>Install page as app</b>. It opens in its own window like a program.</p>
@@ -1100,6 +1118,8 @@ $('#app').addEventListener('click', e => {
     case 'export': return exportData();
     case 'hideinstall': S.hideInstall = true; save(); return render();
     case 'requests': view.tab = 'requests'; if (typeof Requests !== 'undefined') Requests.reload(); window.scrollTo(0, 0); return render();
+    case 'checkupdate': return checkUpdate();
+    case 'doupdate': return forceUpdate();
     case 'savehelp':
       modal(`<h2>How saving works</h2><p>Everything saves automatically as you enter it.</p>
         <p><b>✓ All goals</b> marks everything done (weight and counts fill in their targets).</p>
