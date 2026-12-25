@@ -234,3 +234,9 @@ body.has-actionbar { padding-bottom: calc(118px + env(safe-area-inset-bottom)); 
 .btn.reorder { border: 1px solid var(--forest); background: #fff; color: var(--forest); }
 .sdiv { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; padding: 6px 0 4px; border-bottom: 1px dashed var(--line); }
 .fhead.loose { border-bottom: 1px dashed var(--leaf); font-weight: 600; font-size: 13px; }
+
+.rtable { overflow-x: auto; margin-top: 8px; }
+.rtable table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.rtable th, .rtable td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.rtable th:first-child, .rtable td:first-child { text-align: left; }
+.rtable th { font-size: 12px; color: var(--head); }

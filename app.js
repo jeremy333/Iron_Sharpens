@@ -3,7 +3,7 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.24g';
+const APP_VERSION = '2026.12.24h';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
 /* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
 const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
@@ -443,7 +443,7 @@ function thinkNotesHTML(d) {
     <div class="row" style="margin-top:6px"><span class="grow muted" style="font-size:12px">${nice(d)}</span>
       ${(S.thinkNotes || []).length ? '<button class="btn small" data-export="think">Export</button>' : ''}<button class="btn small accent" data-act="tnadd">Add note</button></div>
     ${notes.map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div></div><button class="btn link small" data-nedit="t:${n.id}">edit</button><button class="btn link small" data-tndel="${n.id}">✕</button></div>`).join('')}
-    ${earlier ? `<p class="muted" style="font-size:12px;margin-top:6px">${earlier} note${earlier > 1 ? 's' : ''} from earlier days: see Settings → Notes &amp; lists, or use ◀ at the top.</p>` : ''}
+    ${earlier ? `<p class="muted" style="font-size:12px;margin-top:6px">${earlier} note${earlier > 1 ? 's' : ''} from earlier days: see History → Notes, lists &amp; readings, or use ◀ at the top.</p>` : ''}
     <p class="muted" style="font-size:12px;margin-top:4px">Private: think-time notes are never included in reports.</p></div>`;
 }
 /* ---------- edit any note; export lists as text files ---------- */
@@ -494,12 +494,72 @@ function doExport(kind, book) {
   if (kind === 'think') return exportText(`Think-time notes ${day}.txt`, thinkText());
   if (kind === 'book') return exportText(`${book.replace(/[^\w ]/g, '')} notes.txt`, bookNotesText(book));
   if (kind === 'books') return exportText(`Book notes ${day}.txt`, allBooksText());
+  if (kind === 'readings-csv') { const f = new File([readingsCSV()], `Readings ${day}.csv`, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: f.name }).catch(() => {}); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); return toast('Exported ' + f.name); }
+  if (kind === 'readings-txt') return exportText(`Readings summary ${day}.txt`, readingsText());
   if (kind === 'all') return exportText(`Iron Sharpens notes ${day}.txt`, [prayersText(), 'BOOK NOTES\n\n' + allBooksText(), thinkText()].join('\n\n' + '='.repeat(30) + '\n\n'));
+}
+/* ---------- recorded numbers (weight, blood pressure, water, ...) for a doctor or anyone else ---------- */
+const measures = () => S.habits.filter(h => h.kind === 'number' || h.kind === 'bp');
+function readings(days) {
+  const sel = measures().filter(h => (view.numSel || defaultSel()).includes(h.id));
+  const first = days ? addDays(todayISO(), -days + 1) : '0000';
+  const dates = Object.keys(S.log).filter(d => d >= first && d <= todayISO() && sel.some(h => has(h, S.log[d][h.id]))).sort();
+  return { sel, dates };
+}
+const has = (h, e) => e && (h.kind === 'bp' ? bpSet(e.v) && bpSet(e.v2) : e.v !== '' && e.v !== undefined && e.v !== null);
+const val = (h, e) => (has(h, e) ? (h.kind === 'bp' ? `${e.v}/${e.v2}` : String(e.v)) : '');
+function defaultSel() {
+  const m = measures(), health = m.filter(h => h.id === 'weight' || h.kind === 'bp');
+  return (health.length ? health : m).map(h => h.id);
+}
+function readingsCSV() {
+  const { sel, dates } = readings(view.numRange ?? 90);
+  const head = ['Date', ...sel.flatMap(h => h.kind === 'bp' ? [`${h.name} systolic (${h.unit || 'mmHg'})`, `${h.name} diastolic (${h.unit || 'mmHg'})`] : [`${h.name}${h.unit ? ` (${h.unit})` : ''}`])];
+  const q = x => /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+  const rows = dates.map(d => [d, ...sel.flatMap(h => { const e = S.log[d][h.id]; return h.kind === 'bp' ? [has(h, e) ? e.v : '', has(h, e) ? e.v2 : ''] : [val(h, e)]; })]);
+  return [head, ...rows].map(r => r.map(x => q(String(x))).join(',')).join('\n');
+}
+function readingsText() {
+  const { sel, dates } = readings(view.numRange ?? 90);
+  if (!dates.length) return 'No readings recorded in this period.';
+  const L = [`${S.profile.name || ''} – recorded readings`, `${nice(dates[0])} to ${nice(dates[dates.length - 1])} (${dates.length} days with readings)`, ''];
+  for (const h of sel) {
+    const xs = dates.map(d => S.log[d][h.id]).filter(e => has(h, e));
+    if (!xs.length) continue;
+    if (h.kind === 'bp') {
+      const s = xs.map(e => Number(e.v)), di = xs.map(e => Number(e.v2)), avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+      L.push(`${h.name} (${h.unit || 'mmHg'}): average ${avg(s)}/${avg(di)}, lowest ${Math.min(...s)}/${Math.min(...di)}, highest ${Math.max(...s)}/${Math.max(...di)}, ${xs.length} readings`);
+    } else {
+      const n = xs.map(e => Number(e.v)), avg = Math.round(n.reduce((x, y) => x + y, 0) / n.length * 10) / 10;
+      L.push(`${h.name}${h.unit ? ` (${h.unit})` : ''}: first ${n[0]}, latest ${n[n.length - 1]}, average ${avg}, low ${Math.min(...n)}, high ${Math.max(...n)}, ${n.length} entries`);
+    }
+  }
+  L.push('', ['Date', ...sel.map(h => h.name)].join(' | '));
+  dates.forEach(d => L.push([nice(d), ...sel.map(h => val(h, S.log[d][h.id]) || '–')].join(' | ')));
+  return L.join('\n');
+}
+function readingsHTML() {
+  const ms = measures(); if (!ms.length) return '';
+  const cur = view.numSel || defaultSel(), rng = view.numRange ?? 90;
+  const { sel, dates } = readings(rng);
+  return `<div class="card"><h3 style="margin:2px 0">Recorded numbers</h3>
+    <p class="muted" style="margin:0 0 6px">Choose what to include, for example weight and blood pressure for your doctor.</p>
+    <div class="row wrap" style="gap:4px 12px">${ms.map(h => `<label class="switch"><input type="checkbox" data-numsel="${h.id}" ${cur.includes(h.id) ? 'checked' : ''}> ${esc(h.name)}</label>`).join('')}</div>
+    <div class="seg" style="margin-top:8px">${[[30, '30 days'], [90, '90 days'], [365, '1 year'], [0, 'All']].map(([n, l]) => `<button class="${rng === n ? 'on' : ''}" data-numrange="${n}">${l}</button>`).join('')}</div>
+    ${dates.length ? `<div class="rtable"><table><tr><th>Date</th>${sel.map(h => `<th>${esc(h.name)}${h.unit ? `<br><span class="muted">${esc(h.unit)}</span>` : ''}</th>`).join('')}</tr>
+      ${dates.slice().reverse().slice(0, view.numAll ? 9999 : 14).map(d => `<tr><td>${nice(d)}</td>${sel.map(h => `<td>${esc(val(h, S.log[d][h.id])) || '–'}</td>`).join('')}</tr>`).join('')}</table></div>
+      ${dates.length > 14 && !view.numAll ? `<button class="btn link small" data-act="numall">Show all ${dates.length} days</button>` : ''}`
+      : '<p class="muted">No readings in this period.</p>'}
+    <div class="row wrap" style="margin-top:8px"><button class="btn small primary" data-export="readings-csv" ${dates.length ? '' : 'disabled'}>Export spreadsheet (CSV)</button>
+      <button class="btn small" data-export="readings-txt" ${dates.length ? '' : 'disabled'}>Export summary (text)</button></div>
+    <p class="muted" style="font-size:12px;margin-top:4px">The spreadsheet opens in Excel or Google Sheets. The summary includes averages, lows and highs.</p></div>`;
 }
 function notesPage() {
   const ed = id => `<button class="btn link small" data-nedit="${id}">edit</button>`;
   const P = S.prayers || [], B = S.bookNotes || [], T = S.thinkNotes || [];
-  let h = `<div class="card"><div class="row"><h2 class="grow">Notes &amp; lists</h2><button class="btn small" data-act="notesback">Done</button></div>
+  let h = `<div class="card"><div class="row"><h2 class="grow">Notes, lists &amp; readings</h2><button class="btn small" data-act="notesback">Done</button></div>
     <p class="muted" style="margin:0">Everything you've written, all in one place. Tap edit to correct anything.</p>
     <button class="btn primary big" style="margin-top:8px" data-export="all">Export everything</button></div>`;
   h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Prayer requests (${P.length})</h3>${P.length ? '<button class="btn small" data-export="prayers">Export</button>' : ''}</div>` +
@@ -507,6 +567,7 @@ function notesPage() {
   const titles = [...new Set(B.map(n => n.book))];
   h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Book notes (${B.length})</h3>${B.length ? '<button class="btn small" data-export="books">Export</button>' : ''}</div>` +
     (titles.map(t => `<div class="fgroup">${esc(t)}</div>` + B.filter(n => n.book === t).map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div>${ed('b:' + n.id)}</div>`).join('')).join('') || '<p class="muted">None yet.</p>') + `</div>`;
+  h += readingsHTML();
   const days = [...new Set(T.map(n => n.date))].sort().reverse();
   h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Think-time notes (${T.length})</h3>${T.length ? '<button class="btn small" data-export="think">Export</button>' : ''}</div>` +
     (days.map(d => `<div class="fgroup">${nice(d)}</div>` + T.filter(n => n.date === d).map(n => `<div class="list-item"><div class="grow" style="white-space:pre-wrap">${esc(n.text)}</div>${ed('t:' + n.id)}</div>`).join('')).join('') || '<p class="muted">None yet.</p>') + `</div>`;
@@ -929,7 +990,10 @@ function renderHistory() {
   const months = []; for (let i = 0; i < 6; i++) { const x = new Date(); x.setDate(1); x.setMonth(x.getMonth() - i); months.push(iso(x).slice(0, 7)); }
   view.month = view.month || (new Date().getDate() <= 7 ? months[1] : months[0]);
   const fac = S.facilitator || {};
-  let html = `<div class="card"><h2>Monthly overview</h2>
+  const nN = (S.prayers || []).length + (S.bookNotes || []).length + (S.thinkNotes || []).length;
+  let html = `<div class="card"><div class="row"><div class="grow"><h2>Notes, lists &amp; readings</h2><p class="muted" style="margin:0">Prayer requests, book notes, think-time notes${nN ? ` (${nN})` : ''}, and recorded numbers like weight and blood pressure: view, edit and export.</p></div>
+    <button class="btn accent" data-act="notes">Open</button></div></div>
+    <div class="card"><h2>Monthly overview</h2>
     <div class="row"><select id="monthSel" class="grow">${months.map(m => `<option value="${m}" ${m === view.month ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select>
     <button class="btn small" data-act="monthpreview">Preview</button></div>
     <button class="btn primary big" style="margin-top:8px" data-act="monthemail">📧 Email to ${fac.name ? esc(fac.name) : 'facilitator'}</button>
@@ -1061,9 +1125,6 @@ function renderSettings() {
     html += `</div>`;
   }
 
-  const nN = (S.prayers || []).length + (S.bookNotes || []).length + (S.thinkNotes || []).length;
-  html += `<div class="card"><div class="row"><div class="grow"><h2>Notes &amp; lists</h2><p class="muted" style="margin:0">Prayer requests, book notes and think-time notes${nN ? ` (${nN})` : ''}: view, edit and export.</p></div>
-    <button class="btn accent" data-act="notes">Open</button></div></div>`;
   html += `<div class="card"><div class="row"><div class="grow"><h2>Ideas &amp; requests</h2><p class="muted" style="margin:0">Suggest changes and vote on others' ideas.</p></div>
     <button class="btn accent" data-act="requests">Open</button></div></div>`;
   html += installCard();
@@ -1204,7 +1265,7 @@ function render() {
   document.body.classList.toggle('has-actionbar', view.tab === 'today' && editable(view.date));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
   if (view.tab === 'notes') {
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'settings'));
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'history'));
     $('#app').innerHTML = notesPage(); return;
   }
   if (view.tab === 'requests') {
@@ -1260,6 +1321,7 @@ $('#app').addEventListener('click', e => {
   if (ds.freq) { S.reportFreq = ds.freq; save(); return render(); }
   if (ds.rday !== undefined) { S.reportDay = +ds.rday; save(); return render(); }
   if (ds.nedit) return editNote(ds.nedit);
+  if (ds.numrange !== undefined) { view.numRange = Number(ds.numrange); view.numAll = false; return render(); }
   if (ds.export) return doExport(ds.export, ds.book);
   if (ds.tndel) { if (confirm('Delete this note?')) { S.thinkNotes = S.thinkNotes.filter(x => x.id !== ds.tndel); save(); render(); } return; }
   if (ds.bndel) { if (confirm('Delete this note?')) { S.bookNotes = S.bookNotes.filter(x => x.id !== ds.bndel); save(); render(); } return; }
@@ -1314,7 +1376,8 @@ $('#app').addEventListener('click', e => {
       return;
     case 'booktoggle': S.bookOpen = !S.bookOpen; save(); return render();
     case 'notes': view.tab = 'notes'; window.scrollTo(0, 0); return render();
-    case 'notesback': view.tab = 'settings'; return render();
+    case 'notesback': view.tab = 'history'; return render();
+    case 'numall': view.numAll = true; return render();
     case 'thinktoggle': S.thinkOpen = !S.thinkOpen; save(); return render();
     case 'tnadd': {
       const text = $('#tnText').value.trim(); if (!text) { toast('Type a note first'); return; }
@@ -1388,6 +1451,10 @@ $('#app').addEventListener('change', e => {
   }
   if (e.target.id === 'importFile' && e.target.files[0]) importData(e.target.files[0]);
   if (e.target.id === 'monthSel') view.month = e.target.value;
+  if (e.target.dataset.numsel) {
+    const cur = new Set(view.numSel || defaultSel()); e.target.checked ? cur.add(e.target.dataset.numsel) : cur.delete(e.target.dataset.numsel);
+    view.numSel = measures().map(h => h.id).filter(id => cur.has(id)); render();
+  }
 });
 
 window.App = { get S() { return S; }, set S(v) { S = v; }, get view() { return view; }, render, forceUpdate, APP_VERSION, save, esc, uid, DAYS, glideOn, perWeek, FIVE_F, fOf, fSelect, schedHTML, schedClick, schedGrab, schedProblem, addDays, modal, closeModal, toast, finishSetup, planWeek, weekStart, todayISO };
