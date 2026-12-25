@@ -31,7 +31,8 @@ A daily habit tracker for your phone with accountability partners. Your data sta
 
 1. `index.html`, `app.js`, `styles.css`: the app you use every day.
 2. `setup.js`, `workouts.js`: the setup wizard and workout library. These load only during setup, so daily use stays light.
-3. `manifest.json`, `sw.js`, and the 4 images: let the app install on a phone and work offline.
+3. `exercises.js`: start/finish drawings for the Full-body strength workout, loaded when opened.
+4. `manifest.json`, `sw.js`, and the 4 images: let the app install on a phone and work offline.
 
 ## Backups
 

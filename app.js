@@ -3,14 +3,14 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.24b';
+const APP_VERSION = '2026.12.24d';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
 /* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
 const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
 async function forceUpdate() {
   toast('Updating…');
   try {
-    const files = ['./', 'index.html', 'app.js', 'styles.css', 'setup.js', 'workouts.js', 'dashboard.js', 'requests.js', 'manifest.json', 'sw.js'];
+    const files = ['./', 'index.html', 'app.js', 'styles.css', 'setup.js', 'workouts.js', 'dashboard.js', 'requests.js', 'exercises.js', 'manifest.json', 'sw.js'];
     await Promise.all(files.map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
     if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
     if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.update().catch(() => {});
@@ -302,6 +302,8 @@ function workoutFor(d) {
   const idx = plan[parse(d).getDay()];
   return idx === undefined ? null : S.routine.pool[idx];
 }
+/* how-to drawings exist for the Full-body strength workout (exercises.js) */
+const hasPics = (h, d) => { const w = h.kind === 'exercise' && scheduled(h, d) && workoutFor(d); return !!w && (w.id === 'fullbody' || w.name === 'Full-body strength'); };
 
 /* ---------- time blocks ---------- */
 const blockOf = h => (S.blocks || []).find(b => b.id === h.block) || null;
@@ -332,6 +334,58 @@ function blockModal(b) {
     if (m.dataset.m !== 'x') { save(); render(); }
     closeModal();
   };
+}
+
+/* ---------- drag to reorder items within and between time blocks ---------- */
+function sortHTML() {
+  const row = h => `<div class="srow" data-h="${h.id}"><button class="grip" aria-label="Drag ${esc(h.name)}">⠿</button><span class="grow">${esc(h.name)}</span>
+    <span class="muted">${Number(h.minutes) ? fmtMin(Number(h.minutes)) : ''}</span></div>`;
+  const group = (id, title, hs) => `<div class="fhead" data-b="${id}"><span>${title}</span></div>${hs.map(row).join('')}`;
+  return `<div class="card"><p class="muted" style="margin:0">Hold ⠿ and drag an item to a new spot or time block. Changes save as you go and apply to every day.</p>
+    <div id="sortList">${sortedBlocks().map(b => group(b.id, `${esc(b.name)} <span class="muted">${fmtTime(b.start)}</span>`, S.habits.filter(h => h.block === b.id))).join('')}
+    ${group('', 'Anytime', S.habits.filter(h => !blockOf(h)))}</div></div>
+    <div class="actionbar" style="grid-template-columns:1fr"><button class="btn primary" style="flex:1" data-act="sortdone">Done</button></div>`;
+}
+function saveSort(list) {
+  let block = ''; const order = [];
+  for (const el of list.children) {
+    if (el.dataset.b !== undefined) { block = el.dataset.b; continue; }
+    const h = S.habits.find(x => x.id === el.dataset.h); if (!h) continue;
+    if (block) h.block = block; else delete h.block;
+    order.push(h);
+  }
+  if (order.length === S.habits.length) S.habits = order;
+  save();
+}
+/* The row floats with the finger and a green line shows where it will land; the row itself only moves on release. */
+function startDrag(e, row) {
+  const list = row.parentElement, line = document.createElement('div'); line.className = 'dropline';
+  const pid = e.pointerId, y0 = e.clientY + scrollY, top0 = row.offsetTop;
+  let y = e.clientY, moved = false, raf;
+  row.classList.add('dragging');
+  const place = () => {
+    const items = [...list.children].filter(el => el !== row && el !== line);
+    // first header stays on top, so nothing can land above it
+    const before = items.slice(1).find(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; }) || null;
+    if (line.nextSibling !== before || !line.parentElement) list.insertBefore(line, before);
+    const max = list.offsetTop + list.offsetHeight - row.offsetHeight - top0, min = list.offsetTop - top0;
+    row.style.transform = `translateY(${Math.max(min, Math.min(max, y + scrollY - y0))}px)`;
+  };
+  const tick = () => {                                   // scroll the page when the finger nears an edge
+    const v = y < 120 ? -7 : y > innerHeight - 170 ? 7 : 0;
+    if (moved && v) { scrollBy(0, v); place(); }
+    raf = requestAnimationFrame(tick);
+  };
+  const move = ev => { if (ev.pointerId !== pid) return; y = ev.clientY; if (!moved && Math.abs(y + scrollY - y0) < 4) return; moved = true; place(); };
+  const end = ev => {
+    if (ev.pointerId !== pid) return;
+    cancelAnimationFrame(raf);
+    document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    row.classList.remove('dragging'); row.style.transform = '';
+    if (moved && ev.type === 'pointerup' && line.parentElement) { list.insertBefore(row, line); line.remove(); saveSort(list); } else line.remove();
+  };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  raf = requestAnimationFrame(tick);
 }
 
 /* ---------- prayer list (private: never in reports) ---------- */
@@ -588,6 +642,7 @@ function setDate(d) {
 }
 
 function renderToday() {
+  if (view.sorting && S.groupBy === 'block' && (S.blocks || []).length) return sortHTML();
   const d = view.date, t = todayISO(), draft = getDraft();
   const sc = dayScore(d, draft);
   const ed = editable(d), tm = dayTime(d, draft), fin = S.final && S.final[d];
@@ -618,6 +673,7 @@ function renderToday() {
   }
   if (!S.habits.length) html += `<p class="muted">No habits yet. Add some in Settings.</p>`;
   if ((S.blocks || []).length && S.habits.length) html += `<div class="seg"><button class="${useBlocks ? '' : 'on'}" data-group="f">Five F's</button><button class="${useBlocks ? 'on' : ''}" data-group="block">Time blocks</button></div>`;
+  if (useBlocks) html += `<div style="text-align:right"><button class="btn link small" data-act="sortstart">⇅ Reorder</button></div>`;
   const keyOf = h => (useBlocks ? blockOf(h)?.id || '_any' : fOf(h));
   const ordered = useBlocks ? [...sortedBlocks().flatMap(b => S.habits.filter(h => h.block === b.id)), ...S.habits.filter(h => !blockOf(h))] : byF(S.habits);
   let curF = null;
@@ -682,7 +738,9 @@ function renderToday() {
              ${sub ? `<div class="sub">${sub}</div>` : ''}${note}
              ${h.kind === 'book' && bookAt(h, d) ? (() => { const n = (S.bookNotes || []).filter(x => x.book === bookAt(h, d).title).length;
                return `<button class="btn link small" data-act="booktoggle">${S.bookOpen ? '▾ Hide' : '▸ Show'} book notes${n ? ` (${n})` : ''}</button>`; })() : ''}
+             ${hasPics(h, d) ? `<button class="btn link small" data-act="movestoggle">${view.movesOpen ? '▾ Hide' : '▸ Show'} how-to pictures</button>` : ''}
              ${isPrayer ? `<button class="btn link small" data-act="prayertoggle">${S.prayerOpen ? '▾ Hide' : '▸ Show'} prayer list${open ? ` (${open})` : ''}</button>` : ''}</div>${ctl}</div>`;
+    if (view.movesOpen && hasPics(h, d) && typeof Exercises !== 'undefined') html += Exercises.html();
     if (isPrayer && S.prayerOpen) html += prayerListHTML();
     if (h.kind === 'book' && S.bookOpen && bookAt(h, d)) html += bookNotesHTML(bookAt(h, d));
   }
@@ -1053,7 +1111,7 @@ $('#tabs').addEventListener('click', e => {
   if (view.inSetup) return;
   if (view.dirty && b.dataset.tab !== 'today' && !confirm('You have unsaved changes. Leave without saving?')) return;
   if (b.dataset.tab !== 'today') { view.dirty = false; view.draft = null; }
-  view.tab = b.dataset.tab; render();
+  view.sorting = false; view.tab = b.dataset.tab; render();
 });
 
 $('#app').addEventListener('click', e => {
@@ -1110,6 +1168,11 @@ $('#app').addEventListener('click', e => {
       $('#modal').onclick = ev => { const b = ev.target.closest('[data-m]'); if (!b) return; closeModal(); if (b.dataset.m === 'send') sendReport(view.date); };
       return;
     }
+    case 'sortstart': view.sorting = true; return render();
+    case 'sortdone': view.sorting = false; return render();
+    case 'movestoggle':
+      if (view.movesOpen) { view.movesOpen = false; return render(); }
+      return loadScript('exercises.js').then(() => { view.movesOpen = true; render(); }).catch(() => toast('Could not load the pictures. Check your connection.'));
     case 'reshuffle': planWeek(weekStart(view.tab === 'today' ? view.date : todayISO()), true); toast('New workouts for this week'); return render();
     case 'addhabit': return habitModal(null);
     case 'addpartner': return partnerModal();
@@ -1156,6 +1219,10 @@ $('#app').addEventListener('click', e => {
   }
 });
 
+$('#app').addEventListener('pointerdown', e => {
+  const g = e.target.closest('.grip'); if (!g || e.button || document.querySelector('.srow.dragging')) return;
+  e.preventDefault(); startDrag(e, g.closest('.srow'));
+});
 $('#app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'prayNew') { e.preventDefault(); document.querySelector('[data-act="prayadd"]').click(); } });
 $('#app').addEventListener('input', e => {
   if (!S.setupDone || view.inSetup) return;
