@@ -3,7 +3,7 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.24d';
+const APP_VERSION = '2026.12.24f';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
 /* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
 const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
@@ -302,8 +302,10 @@ function workoutFor(d) {
   const idx = plan[parse(d).getDay()];
   return idx === undefined ? null : S.routine.pool[idx];
 }
-/* how-to drawings exist for the Full-body strength workout (exercises.js) */
-const hasPics = (h, d) => { const w = h.kind === 'exercise' && scheduled(h, d) && workoutFor(d); return !!w && (w.id === 'fullbody' || w.name === 'Full-body strength'); };
+/* how-to drawings for the suggested workouts (exercises.js); everyday ones like walking and jogging have none */
+const PIC_WORKOUTS = ['Full-body strength', 'Upper-body strength', 'Lower-body strength', 'Bodyweight circuit', 'Resistance band workout', 'Chair & wall strength',
+  'Work-day strength (carry/lift)', 'Core & back', 'Stretch / yoga', 'Balance training', 'Mobility flow', 'Rowing machine'];
+const hasPics = (h, d) => { const w = h.kind === 'exercise' && scheduled(h, d) && workoutFor(d); return !!w && PIC_WORKOUTS.includes(w.name); };
 
 /* ---------- time blocks ---------- */
 const blockOf = h => (S.blocks || []).find(b => b.id === h.block) || null;
@@ -336,26 +338,49 @@ function blockModal(b) {
   };
 }
 
-/* ---------- drag to reorder items within and between time blocks ---------- */
+/* ---------- day order: time blocks plus single items placed between them ---------- */
+/* S.layout lists the day in order: 'b:<block id>' for a block, 'h:<habit id>' for a single item on its own.
+   Items not in a block and not placed in the day go under Anytime at the end. */
+function timeline() {
+  const ok = t => t.startsWith('b:') ? (S.blocks || []).some(b => 'b:' + b.id === t)
+    : S.habits.some(h => 'h:' + h.id === t && !blockOf(h));
+  const lay = (S.layout || []).filter((t, i, a) => ok(t) && a.indexOf(t) === i);
+  for (const b of sortedBlocks()) if (!lay.includes('b:' + b.id)) lay.push('b:' + b.id);
+  return lay;
+}
+const looseIds = () => new Set(timeline().filter(t => t.startsWith('h:')).map(t => t.slice(2)));
+
+/* ---------- drag to reorder items within, between and outside time blocks ---------- */
 function sortHTML() {
   const row = h => `<div class="srow" data-h="${h.id}"><button class="grip" aria-label="Drag ${esc(h.name)}">⠿</button><span class="grow">${esc(h.name)}</span>
     <span class="muted">${Number(h.minutes) ? fmtMin(Number(h.minutes)) : ''}</span></div>`;
-  const group = (id, title, hs) => `<div class="fhead" data-b="${id}"><span>${title}</span></div>${hs.map(row).join('')}`;
-  return `<div class="card"><p class="muted" style="margin:0">Hold ⠿ and drag an item to a new spot or time block. Changes save as you go and apply to every day.</p>
-    <div id="sortList">${sortedBlocks().map(b => group(b.id, `${esc(b.name)} <span class="muted">${fmtTime(b.start)}</span>`, S.habits.filter(h => h.block === b.id))).join('')}
-    ${group('', 'Anytime', S.habits.filter(h => !blockOf(h)))}</div></div>
+  const loose = looseIds();
+  let list = `<div class="sdiv" data-top>Start of day</div>`;
+  for (const t of timeline()) {
+    if (t.startsWith('b:')) {
+      const b = S.blocks.find(x => 'b:' + x.id === t);
+      list += `<div class="fhead" data-b="${b.id}"><span>${esc(b.name)} <span class="muted">${fmtTime(b.start)}</span></span></div>`
+        + S.habits.filter(h => h.block === b.id).map(row).join('') + `<div class="sdiv" data-bend>end of ${esc(b.name)}</div>`;
+    } else list += row(S.habits.find(h => 'h:' + h.id === t));
+  }
+  list += `<div class="fhead" data-any><span>Anytime</span></div>` + S.habits.filter(h => !blockOf(h) && !loose.has(h.id)).map(row).join('');
+  return `<div class="card"><p class="muted" style="margin:0">Hold ⠿ and drag. Drop an item <b>inside a block</b> to join it, or <b>between blocks</b> (after an "end of" line) to keep it on its own at that point in the day. Changes save as you go.</p>
+    <div id="sortList">${list}</div></div>
     <div class="actionbar" style="grid-template-columns:1fr"><button class="btn primary" style="flex:1" data-act="sortdone">Done</button></div>`;
 }
 function saveSort(list) {
-  let block = ''; const order = [];
+  let mode = 'loose', block = ''; const order = [], lay = [];
   for (const el of list.children) {
-    if (el.dataset.b !== undefined) { block = el.dataset.b; continue; }
-    const h = S.habits.find(x => x.id === el.dataset.h); if (!h) continue;
-    if (block) h.block = block; else delete h.block;
+    const d = el.dataset;
+    if (d.top !== undefined || d.bend !== undefined) { mode = 'loose'; continue; }
+    if (d.any !== undefined) { mode = 'any'; continue; }
+    if (d.b !== undefined) { mode = 'block'; block = d.b; lay.push('b:' + block); continue; }
+    const h = S.habits.find(x => x.id === d.h); if (!h) continue;
+    if (mode === 'block') h.block = block; else { delete h.block; if (mode === 'loose') lay.push('h:' + h.id); }
     order.push(h);
   }
   if (order.length === S.habits.length) S.habits = order;
-  save();
+  S.layout = lay; save();
 }
 /* The row floats with the finger and a green line shows where it will land; the row itself only moves on release. */
 function startDrag(e, row) {
@@ -408,6 +433,18 @@ function bookNotesHTML(b) {
       ${notes.length ? '<button class="btn small" data-act="bncopy">Copy all</button>' : ''}<button class="btn small accent" data-act="bnadd" data-book="${esc(b.title)}">Add note</button></div>
     ${notes.slice().reverse().map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div><button class="btn link small" data-bndel="${n.id}">✕</button></div>`).join('')}
     <p class="muted" style="font-size:12px;margin-top:6px">Private: book notes are never included in reports.</p></div>`;
+}
+/* ---------- think-time notes: add as many thoughts as you like each day (private) ---------- */
+function thinkNotesHTML(d) {
+  const notes = (S.thinkNotes || []).filter(n => n.date === d);
+  const earlier = (S.thinkNotes || []).filter(n => n.date < d).length;
+  return `<div class="cfg" style="margin:0 0 6px">
+    <textarea id="tnText" placeholder="A thought, idea, decision or question from your think time" style="min-height:64px"></textarea>
+    <div class="row" style="margin-top:6px"><span class="grow muted" style="font-size:12px">${nice(d)}</span>
+      ${notes.length ? '<button class="btn small" data-act="tncopy">Copy all</button>' : ''}<button class="btn small accent" data-act="tnadd">Add note</button></div>
+    ${notes.map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div></div><button class="btn link small" data-tndel="${n.id}">✕</button></div>`).join('')}
+    ${earlier ? `<p class="muted" style="font-size:12px;margin-top:6px">${earlier} note${earlier > 1 ? 's' : ''} from earlier days. Use ◀ at the top to look back.</p>` : ''}
+    <p class="muted" style="font-size:12px;margin-top:4px">Private: think-time notes are never included in reports.</p></div>`;
 }
 function bookNotesText(title) {
   return `${title}: my notes\n\n` + (S.bookNotes || []).filter(n => n.book === title).map(n => `${n.page ? 'p. ' + n.page + ': ' : ''}${n.text}`).join('\n\n');
@@ -673,9 +710,11 @@ function renderToday() {
   }
   if (!S.habits.length) html += `<p class="muted">No habits yet. Add some in Settings.</p>`;
   if ((S.blocks || []).length && S.habits.length) html += `<div class="seg"><button class="${useBlocks ? '' : 'on'}" data-group="f">Five F's</button><button class="${useBlocks ? 'on' : ''}" data-group="block">Time blocks</button></div>`;
-  if (useBlocks) html += `<div style="text-align:right"><button class="btn link small" data-act="sortstart">⇅ Reorder</button></div>`;
-  const keyOf = h => (useBlocks ? blockOf(h)?.id || '_any' : fOf(h));
-  const ordered = useBlocks ? [...sortedBlocks().flatMap(b => S.habits.filter(h => h.block === b.id)), ...S.habits.filter(h => !blockOf(h))] : byF(S.habits);
+  if (useBlocks) html += `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn small reorder" data-act="sortstart">⇅ Reorder / move items</button></div>`;
+  const loose = useBlocks ? looseIds() : new Set();
+  const keyOf = h => (useBlocks ? blockOf(h)?.id || (loose.has(h.id) ? 'l:' + h.id : '_any') : fOf(h));
+  const ordered = useBlocks ? [...timeline().flatMap(t => t.startsWith('b:') ? S.habits.filter(h => 'b:' + h.block === t) : S.habits.filter(h => 'h:' + h.id === t)),
+    ...S.habits.filter(h => !blockOf(h) && !loose.has(h.id))] : byF(S.habits);
   let curF = null;
   for (const h of ordered) {
     if (keyOf(h) !== curF) {
@@ -684,7 +723,8 @@ function renderToday() {
       const ok = g.filter(x => met(x, draft[x.id], d) === true).length;
       if (useBlocks) {
         const b = S.blocks.find(x => x.id === curF), mins = g.reduce((a, x) => a + minutesFor(x, d), 0);
-        html += `<div class="fhead"><span>${b ? `${esc(b.name)} <span class="muted">${fmtTime(b.start)}${mins ? ' · ' + fmtMin(mins) : ''}</span>` : 'Anytime'}</span>
+        if (curF.startsWith('l:')) { html += `<div class="fhead loose"><span class="muted">${h.time ? fmtTime(h.time) : 'On its own'}</span><span class="muted">${g.length ? `${g.filter(x => met(x, draft[x.id], d) === true).length}/${g.length}` : ''}</span></div>`; }
+        else html += `<div class="fhead"><span>${b ? `${esc(b.name)} <span class="muted">${fmtTime(b.start)}${mins ? ' · ' + fmtMin(mins) : ''}</span>` : 'Anytime'}</span>
           <span class="muted">${g.length ? `${ok}/${g.length}` : ''}${b ? ` <button class="btn link small" data-cal="b:${b.id}" title="Add to calendar">📅</button>` : ''}</span></div>`;
       } else html += `<div class="fhead"><span>${FIVE_F.find(f => f[0] === curF)[1]}</span><span class="muted">${g.length ? `${ok}/${g.length}` : ''}</span></div>`;
     }
@@ -732,17 +772,21 @@ function renderToday() {
     const miss = !growing && missed(h, d, draft);
     const note = e.note ? `<div class="note">"${esc(e.note)}" <button class="btn link small" data-note="${h.id}">edit</button></div>` : '';
     const isPrayer = h.id === 'prayer' || /pray/i.test(h.name);
+    const isThink = h.id === 'think' || /think/i.test(h.name);
+    const tn = isThink ? (S.thinkNotes || []).filter(x => x.date === d).length : 0;
     const open = (S.prayers || []).filter(p => !p.answered).length;
     html += `<div class="habit ${on || isWeekly(h) ? '' : 'off'} ${miss ? 'miss' : ''}" style="border-top:0"><div class="grow"><div class="name">${esc(h.kind === 'book' ? (bookAt(h, d)?.title || h.name) : h.name)}${h.share ? '' : ' <span class="tag">private</span>'}
-             <button class="btn link small cal" data-cal="h:${h.id}" title="Add to calendar">📅</button></div>
+             ${blockOf(h) ? '' : `<button class="btn link small cal" data-cal="h:${h.id}" title="Add to calendar">📅</button>`}</div>
              ${sub ? `<div class="sub">${sub}</div>` : ''}${note}
              ${h.kind === 'book' && bookAt(h, d) ? (() => { const n = (S.bookNotes || []).filter(x => x.book === bookAt(h, d).title).length;
                return `<button class="btn link small" data-act="booktoggle">${S.bookOpen ? '▾ Hide' : '▸ Show'} book notes${n ? ` (${n})` : ''}</button>`; })() : ''}
              ${hasPics(h, d) ? `<button class="btn link small" data-act="movestoggle">${view.movesOpen ? '▾ Hide' : '▸ Show'} how-to pictures</button>` : ''}
+             ${isThink ? `<button class="btn link small" data-act="thinktoggle">${S.thinkOpen ? '▾ Hide' : '▸ Show'} think-time notes${tn ? ` (${tn})` : ''}</button>` : ''}
              ${isPrayer ? `<button class="btn link small" data-act="prayertoggle">${S.prayerOpen ? '▾ Hide' : '▸ Show'} prayer list${open ? ` (${open})` : ''}</button>` : ''}</div>${ctl}</div>`;
-    if (view.movesOpen && hasPics(h, d) && typeof Exercises !== 'undefined') html += Exercises.html();
+    if (view.movesOpen && hasPics(h, d) && typeof Exercises !== 'undefined') html += Exercises.html(workoutFor(d).name);
     if (isPrayer && S.prayerOpen) html += prayerListHTML();
     if (h.kind === 'book' && S.bookOpen && bookAt(h, d)) html += bookNotesHTML(bookAt(h, d));
+    if (isThink && S.thinkOpen) html += thinkNotesHTML(d);
   }
   html += `</div>`;
   // small links under the list
@@ -1141,6 +1185,7 @@ $('#app').addEventListener('click', e => {
   if (ds.mudel) { if (confirm('Remove this make-up?')) { S.makeups = S.makeups.filter(x => x.id !== ds.mudel); save(); render(); } return; }
   if (ds.freq) { S.reportFreq = ds.freq; save(); return render(); }
   if (ds.rday !== undefined) { S.reportDay = +ds.rday; save(); return render(); }
+  if (ds.tndel) { if (confirm('Delete this note?')) { S.thinkNotes = S.thinkNotes.filter(x => x.id !== ds.tndel); save(); render(); } return; }
   if (ds.bndel) { if (confirm('Delete this note?')) { S.bookNotes = S.bookNotes.filter(x => x.id !== ds.bndel); save(); render(); } return; }
   if (ds.pdel) { if (confirm('Remove this request?')) { S.prayers = S.prayers.filter(x => x.id !== ds.pdel); save(); render(); } return; }
   if (ds.install) return doInstall();
@@ -1192,6 +1237,17 @@ $('#app').addEventListener('click', e => {
       $('#modal').onclick = ev => { if (ev.target.closest('[data-m]')) closeModal(); };
       return;
     case 'booktoggle': S.bookOpen = !S.bookOpen; save(); return render();
+    case 'thinktoggle': S.thinkOpen = !S.thinkOpen; save(); return render();
+    case 'tnadd': {
+      const text = $('#tnText').value.trim(); if (!text) { toast('Type a note first'); return; }
+      (S.thinkNotes = S.thinkNotes || []).push({ id: uid(), date: view.date, text });
+      save(); toast('Note saved'); render(); setTimeout(() => $('#tnText')?.focus(), 30); return;
+    }
+    case 'tncopy': {
+      const txt = `Think time – ${nice(view.date)}\n\n` + (S.thinkNotes || []).filter(n => n.date === view.date).map(n => '• ' + n.text).join('\n\n');
+      if (navigator.share) navigator.share({ text: txt }).catch(() => {}); else navigator.clipboard?.writeText(txt).then(() => toast('Notes copied'));
+      return;
+    }
     case 'bnadd': {
       const text = $('#bnText').value.trim(); if (!text) { toast('Type a note first'); return; }
       (S.bookNotes = S.bookNotes || []).push({ id: uid(), book: t.dataset.book, page: $('#bnPage').value, text, date: todayISO() });
