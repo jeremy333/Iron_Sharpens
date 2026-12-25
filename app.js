@@ -3,7 +3,7 @@
 'use strict';
 
 const KEY = 'ironSharpens.v1';
-const APP_VERSION = '2026.12.24f';
+const APP_VERSION = '2026.12.24g';
 /* Force the newest version: refresh the offline copy and the browser cache, then reload */
 /* Box color: green = answered and on goal, red = answered but off goal, amber = still counting up today */
 const boxClass = (m, growing) => (m === true ? 'ok' : m === false ? (growing ? 'prog' : 'bad') : '');
@@ -418,10 +418,10 @@ function prayerListHTML() {
   const list = S.prayers || [], open = list.filter(p => !p.answered), done = list.filter(p => p.answered).slice(-5).reverse();
   return `<div class="cfg" style="margin:0 0 6px">
     ${open.map(p => `<div class="list-item"><div class="grow">${esc(p.text)}<div class="muted" style="font-size:12px">since ${nice(p.added)}</div></div>
-      <button class="btn small" data-pans="${p.id}">Answered</button><button class="btn link small" data-pdel="${p.id}">✕</button></div>`).join('') || '<p class="muted">No requests yet.</p>'}
+      <button class="btn small" data-pans="${p.id}">Answered</button><button class="btn link small" data-nedit="p:${p.id}">edit</button><button class="btn link small" data-pdel="${p.id}">✕</button></div>`).join('') || '<p class="muted">No requests yet.</p>'}
     <div class="row" style="margin-top:6px"><input type="text" id="prayNew" class="grow" placeholder="Add a request or name"><button class="btn small accent" data-act="prayadd">Add</button></div>
-    ${done.length ? `<p class="muted" style="margin:8px 0 2px">Recently answered</p>` + done.map(p => `<div class="muted" style="font-size:13px">✓ ${esc(p.text)} (${nice(p.answered)})</div>`).join('') : ''}
-    <p class="muted" style="font-size:12px;margin-top:6px">Private: your prayer list is never included in reports.</p></div>`;
+    ${done.length ? `<p class="muted" style="margin:8px 0 2px">Recently answered</p>` + done.map(p => `<div class="muted" style="font-size:13px">✓ ${esc(p.text)} (${nice(p.answered)}) <button class="btn link small" data-nedit="p:${p.id}">edit</button></div>`).join('') : ''}
+    <div class="row" style="margin-top:6px"><span class="grow muted" style="font-size:12px">Private: never included in reports.</span><button class="btn small" data-export="prayers">Export</button></div></div>`;
 }
 
 /* ---------- book notes (private: never in reports) ---------- */
@@ -430,8 +430,8 @@ function bookNotesHTML(b) {
   return `<div class="cfg" style="margin:0 0 6px">
     <textarea id="bnText" placeholder="A thought, quote or takeaway from ${esc(b.title)}" style="min-height:64px"></textarea>
     <div class="row" style="margin-top:6px"><input type="number" id="bnPage" placeholder="Page" style="width:90px"><span class="grow"></span>
-      ${notes.length ? '<button class="btn small" data-act="bncopy">Copy all</button>' : ''}<button class="btn small accent" data-act="bnadd" data-book="${esc(b.title)}">Add note</button></div>
-    ${notes.slice().reverse().map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div><button class="btn link small" data-bndel="${n.id}">✕</button></div>`).join('')}
+      ${notes.length ? `<button class="btn small" data-export="book" data-book="${esc(b.title)}">Export</button>` : ''}<button class="btn small accent" data-act="bnadd" data-book="${esc(b.title)}">Add note</button></div>
+    ${notes.slice().reverse().map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div><button class="btn link small" data-nedit="b:${n.id}">edit</button><button class="btn link small" data-bndel="${n.id}">✕</button></div>`).join('')}
     <p class="muted" style="font-size:12px;margin-top:6px">Private: book notes are never included in reports.</p></div>`;
 }
 /* ---------- think-time notes: add as many thoughts as you like each day (private) ---------- */
@@ -441,10 +441,76 @@ function thinkNotesHTML(d) {
   return `<div class="cfg" style="margin:0 0 6px">
     <textarea id="tnText" placeholder="A thought, idea, decision or question from your think time" style="min-height:64px"></textarea>
     <div class="row" style="margin-top:6px"><span class="grow muted" style="font-size:12px">${nice(d)}</span>
-      ${notes.length ? '<button class="btn small" data-act="tncopy">Copy all</button>' : ''}<button class="btn small accent" data-act="tnadd">Add note</button></div>
-    ${notes.map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div></div><button class="btn link small" data-tndel="${n.id}">✕</button></div>`).join('')}
-    ${earlier ? `<p class="muted" style="font-size:12px;margin-top:6px">${earlier} note${earlier > 1 ? 's' : ''} from earlier days. Use ◀ at the top to look back.</p>` : ''}
+      ${(S.thinkNotes || []).length ? '<button class="btn small" data-export="think">Export</button>' : ''}<button class="btn small accent" data-act="tnadd">Add note</button></div>
+    ${notes.map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div></div><button class="btn link small" data-nedit="t:${n.id}">edit</button><button class="btn link small" data-tndel="${n.id}">✕</button></div>`).join('')}
+    ${earlier ? `<p class="muted" style="font-size:12px;margin-top:6px">${earlier} note${earlier > 1 ? 's' : ''} from earlier days: see Settings → Notes &amp; lists, or use ◀ at the top.</p>` : ''}
     <p class="muted" style="font-size:12px;margin-top:4px">Private: think-time notes are never included in reports.</p></div>`;
+}
+/* ---------- edit any note; export lists as text files ---------- */
+const NOTE_SETS = { p: 'prayers', b: 'bookNotes', t: 'thinkNotes' };
+function editNote(ref) {
+  const [k, id] = ref.split(':'), list = S[NOTE_SETS[k]] || [], n = list.find(x => x.id === id); if (!n) return;
+  modal(`<h2>Edit ${k === 'p' ? 'prayer request' : k === 'b' ? 'book note' : 'think-time note'}</h2>
+    <textarea id="neText" style="min-height:110px">${esc(n.text)}</textarea>
+    ${k === 'b' ? `<label class="field">Page<input type="number" id="nePage" value="${esc(n.page || '')}"></label>` : ''}
+    ${k === 'p' ? `<p><label class="switch"><input type="checkbox" id="neAns" ${n.answered ? 'checked' : ''}> Answered</label></p>` : ''}
+    <div class="actions"><button class="btn" data-m="del" style="color:var(--no)">Delete</button><button class="btn primary" data-m="ok">Save</button></div>
+    <button class="btn link small" data-m="x" style="margin-top:6px">Cancel</button>`);
+  setTimeout(() => $('#neText')?.focus(), 50);
+  $('#modal').onclick = e => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    if (b.dataset.m === 'ok') {
+      const v = $('#neText').value.trim(); if (!v) { toast('Note is empty'); return; }
+      n.text = v; if (k === 'b') n.page = $('#nePage').value;
+      if (k === 'p') n.answered = $('#neAns').checked ? (n.answered || todayISO()) : null;
+      save(); toast('Saved');
+    }
+    if (b.dataset.m === 'del') { if (!confirm('Delete this?')) return; S[NOTE_SETS[k]] = list.filter(x => x.id !== id); save(); }
+    closeModal(); render();
+  };
+}
+function prayersText() {
+  const all = S.prayers || [], open = all.filter(p => !p.answered), done = all.filter(p => p.answered);
+  return 'Prayer list\n\nOPEN\n' + (open.map(p => `• ${p.text} (since ${p.added})`).join('\n') || '(none)') +
+    '\n\nANSWERED\n' + (done.map(p => `• ${p.text} (added ${p.added}, answered ${p.answered})`).join('\n') || '(none)');
+}
+function thinkText() {
+  const byDay = {}; (S.thinkNotes || []).forEach(n => (byDay[n.date] = byDay[n.date] || []).push(n.text));
+  return 'Think-time notes\n\n' + Object.keys(byDay).sort().reverse().map(d => `${nice(d)}\n` + byDay[d].map(t => '• ' + t).join('\n')).join('\n\n');
+}
+function allBooksText() {
+  const titles = [...new Set((S.bookNotes || []).map(n => n.book))];
+  return titles.map(bookNotesText).join('\n\n' + '-'.repeat(30) + '\n\n') || 'No book notes yet.';
+}
+function exportText(name, text) {
+  const file = new File([text], name, { type: 'text/plain' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(() => {}); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  toast('Exported ' + name);
+}
+function doExport(kind, book) {
+  const day = todayISO();
+  if (kind === 'prayers') return exportText(`Prayer list ${day}.txt`, prayersText());
+  if (kind === 'think') return exportText(`Think-time notes ${day}.txt`, thinkText());
+  if (kind === 'book') return exportText(`${book.replace(/[^\w ]/g, '')} notes.txt`, bookNotesText(book));
+  if (kind === 'books') return exportText(`Book notes ${day}.txt`, allBooksText());
+  if (kind === 'all') return exportText(`Iron Sharpens notes ${day}.txt`, [prayersText(), 'BOOK NOTES\n\n' + allBooksText(), thinkText()].join('\n\n' + '='.repeat(30) + '\n\n'));
+}
+function notesPage() {
+  const ed = id => `<button class="btn link small" data-nedit="${id}">edit</button>`;
+  const P = S.prayers || [], B = S.bookNotes || [], T = S.thinkNotes || [];
+  let h = `<div class="card"><div class="row"><h2 class="grow">Notes &amp; lists</h2><button class="btn small" data-act="notesback">Done</button></div>
+    <p class="muted" style="margin:0">Everything you've written, all in one place. Tap edit to correct anything.</p>
+    <button class="btn primary big" style="margin-top:8px" data-export="all">Export everything</button></div>`;
+  h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Prayer requests (${P.length})</h3>${P.length ? '<button class="btn small" data-export="prayers">Export</button>' : ''}</div>` +
+    (P.slice().reverse().map(p => `<div class="list-item"><div class="grow">${p.answered ? '✓ ' : ''}${esc(p.text)}<div class="muted" style="font-size:12px">added ${nice(p.added)}${p.answered ? ' · answered ' + nice(p.answered) : ''}</div></div>${ed('p:' + p.id)}</div>`).join('') || '<p class="muted">None yet.</p>') + `</div>`;
+  const titles = [...new Set(B.map(n => n.book))];
+  h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Book notes (${B.length})</h3>${B.length ? '<button class="btn small" data-export="books">Export</button>' : ''}</div>` +
+    (titles.map(t => `<div class="fgroup">${esc(t)}</div>` + B.filter(n => n.book === t).map(n => `<div class="list-item"><div class="grow"><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="muted" style="font-size:12px">${n.page ? 'p. ' + esc(n.page) + ' · ' : ''}${nice(n.date)}</div></div>${ed('b:' + n.id)}</div>`).join('')).join('') || '<p class="muted">None yet.</p>') + `</div>`;
+  const days = [...new Set(T.map(n => n.date))].sort().reverse();
+  h += `<div class="card"><div class="row"><h3 class="grow" style="margin:2px 0">Think-time notes (${T.length})</h3>${T.length ? '<button class="btn small" data-export="think">Export</button>' : ''}</div>` +
+    (days.map(d => `<div class="fgroup">${nice(d)}</div>` + T.filter(n => n.date === d).map(n => `<div class="list-item"><div class="grow" style="white-space:pre-wrap">${esc(n.text)}</div>${ed('t:' + n.id)}</div>`).join('')).join('') || '<p class="muted">None yet.</p>') + `</div>`;
+  return h;
 }
 function bookNotesText(title) {
   return `${title}: my notes\n\n` + (S.bookNotes || []).filter(n => n.book === title).map(n => `${n.page ? 'p. ' + n.page + ': ' : ''}${n.text}`).join('\n\n');
@@ -689,11 +755,12 @@ function renderToday() {
   const useBlocks = S.groupBy === 'block' && (S.blocks || []).length;
   let html = `<div class="card top-sum"><div class="datebar">
       <button class="btn" data-act="prev" aria-label="Previous day">◀</button>
-      <div class="d">${d === t ? 'Today' : nice(d)}${d === t ? ` <span class="muted">${nice(d)}</span>` : ''}
+      <div class="d">${d === t ? 'Today' : d > t ? 'Tomorrow' : nice(d)}${d >= t ? ` <span class="muted">${nice(d)}</span>` : ''}
         <div class="sumline"><b>${sc.done}/${sc.total}</b> goals${tm.total ? ` · ${fmtMin(tm.total)}${tm.left && tm.left < tm.total ? ` (${fmtMin(tm.left)} left)` : ''}` : ''} ${status}</div></div>
-      <button class="btn" data-act="next" ${d >= t ? 'disabled' : ''} aria-label="Next day">▶</button></div></div>`;
+      <button class="btn" data-act="next" ${d > t ? 'disabled' : ''} aria-label="Next day">▶</button></div></div>`;
 
   if (incomplete(d)) html += `<div class="banner bad">No record was saved for this day. Marked incomplete.</div>`;
+  else if (d > t) html += `<div class="banner ok">Preview of tomorrow: your plan, workout and times. Check items off when the day comes.</div>`;
   else if (!ed) html += `<div class="banner">Locked: days older than ${EDIT_DAYS} days can't be changed.</div>`;
   else if (!S.log[d] && d !== t) html += `<div class="banner">Not saved yet. You have until ${nice(addDays(d, EDIT_DAYS))} to save this day.</div>`;
   if (installEvt && !isInstalled() && !S.hideInstall && d === t) html += `<div class="banner ok row"><span class="grow">Install Iron Sharpens as an app on this device?</span>
@@ -994,6 +1061,9 @@ function renderSettings() {
     html += `</div>`;
   }
 
+  const nN = (S.prayers || []).length + (S.bookNotes || []).length + (S.thinkNotes || []).length;
+  html += `<div class="card"><div class="row"><div class="grow"><h2>Notes &amp; lists</h2><p class="muted" style="margin:0">Prayer requests, book notes and think-time notes${nN ? ` (${nN})` : ''}: view, edit and export.</p></div>
+    <button class="btn accent" data-act="notes">Open</button></div></div>`;
   html += `<div class="card"><div class="row"><div class="grow"><h2>Ideas &amp; requests</h2><p class="muted" style="margin:0">Suggest changes and vote on others' ideas.</p></div>
     <button class="btn accent" data-act="requests">Open</button></div></div>`;
   html += installCard();
@@ -1133,6 +1203,10 @@ function render() {
   $('#tabs').hidden = false;
   document.body.classList.toggle('has-actionbar', view.tab === 'today' && editable(view.date));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab));
+  if (view.tab === 'notes') {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'settings'));
+    $('#app').innerHTML = notesPage(); return;
+  }
   if (view.tab === 'requests') {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'settings'));
     if (typeof Requests !== 'undefined') { $('#app').innerHTML = Requests.render(); return; }
@@ -1185,6 +1259,8 @@ $('#app').addEventListener('click', e => {
   if (ds.mudel) { if (confirm('Remove this make-up?')) { S.makeups = S.makeups.filter(x => x.id !== ds.mudel); save(); render(); } return; }
   if (ds.freq) { S.reportFreq = ds.freq; save(); return render(); }
   if (ds.rday !== undefined) { S.reportDay = +ds.rday; save(); return render(); }
+  if (ds.nedit) return editNote(ds.nedit);
+  if (ds.export) return doExport(ds.export, ds.book);
   if (ds.tndel) { if (confirm('Delete this note?')) { S.thinkNotes = S.thinkNotes.filter(x => x.id !== ds.tndel); save(); render(); } return; }
   if (ds.bndel) { if (confirm('Delete this note?')) { S.bookNotes = S.bookNotes.filter(x => x.id !== ds.bndel); save(); render(); } return; }
   if (ds.pdel) { if (confirm('Remove this request?')) { S.prayers = S.prayers.filter(x => x.id !== ds.pdel); save(); render(); } return; }
@@ -1237,6 +1313,8 @@ $('#app').addEventListener('click', e => {
       $('#modal').onclick = ev => { if (ev.target.closest('[data-m]')) closeModal(); };
       return;
     case 'booktoggle': S.bookOpen = !S.bookOpen; save(); return render();
+    case 'notes': view.tab = 'notes'; window.scrollTo(0, 0); return render();
+    case 'notesback': view.tab = 'settings'; return render();
     case 'thinktoggle': S.thinkOpen = !S.thinkOpen; save(); return render();
     case 'tnadd': {
       const text = $('#tnText').value.trim(); if (!text) { toast('Type a note first'); return; }
